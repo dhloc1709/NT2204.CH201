@@ -1,0 +1,21 @@
+# ServiceMonitor để Prometheus scrape OpenFaaS gateway metrics
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: openfaas-gateway
+  namespace: mon
+  labels:
+    release: monitoring
+spec:
+  # Chọn service ở namespace openfaas
+  namespaceSelector:
+    matchNames:
+      - openfaas
+  selector:
+    matchLabels:
+      app: openfaas
+      component: gateway
+  endpoints:
+    - port: metrics       # port name = "metrics" (8082) vừa thêm
+      interval: 15s       # scrape mỗi 15s (đủ mịn để thấy cold start pattern)
+      path: /metrics

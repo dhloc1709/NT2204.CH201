@@ -1,0 +1,23 @@
+# Kind cluster configuration for OpenFaaS + Prometheus/Grafana
+# Docs: https://kind.sigs.k8s.io/docs/user/configuration/
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: faas-demo
+nodes:
+  # Control-plane node: runs K8s API, scheduler, controller-manager
+  - role: control-plane
+    # Expose OpenFaaS gateway (8080) and Grafana (30091) to host
+    extraPortMappings:
+      - containerPort: 32080   # OpenFaaS gateway (NodePort)
+        hostPort: 8080
+        protocol: TCP
+      - containerPort: 32090   # Prometheus (NodePort)
+        hostPort: 9090
+        protocol: TCP
+      - containerPort: 32091   # Grafana (NodePort)
+        hostPort: 3000
+        protocol: TCP
+  # Worker node 1
+  - role: worker
+  # Worker node 2
+  - role: worker

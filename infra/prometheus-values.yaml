@@ -1,0 +1,47 @@
+# Minimal config cho Kind (local dev)
+# Chỉ giữ Prometheus + Grafana, tắt tất cả thứ không cần thiết
+
+# Tắt toàn bộ default rules (không cần alert rules)
+defaultRules:
+  create: false
+
+# Tắt admission webhooks triệt để (gây timeout trên Kind)
+prometheusOperator:
+  admissionWebhooks:
+    enabled: false
+    patch:
+      enabled: false
+
+# Tắt kube-state-metrics (không cần K8s metrics trong project này)
+kubeStateMetrics:
+  enabled: false
+
+# Tắt node-exporter (không cần node metrics)
+nodeExporter:
+  enabled: false
+
+# Tắt Alertmanager
+alertmanager:
+  enabled: false
+
+# Prometheus — cấu hình nhẹ
+prometheus:
+  prometheusSpec:
+    retention: 2h
+    storageSpec: {}
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { cpu: 500m, memory: 1Gi }
+
+# Grafana — cấu hình nhẹ
+grafana:
+  enabled: true
+  adminPassword: admin
+  persistence:
+    enabled: false
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 200m, memory: 256Mi }
+  service:
+    type: NodePort
+    nodePort: 32091
