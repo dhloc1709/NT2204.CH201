@@ -254,42 +254,6 @@ Không có lỗi ở bước này.
 
 ---
 
-## Tổng kết Step 1
-
-| # | Task | Status | Ghi chú |
-|---|------|--------|---------|
-| 1.1 | Kind cluster `faas-demo` | ✅ Done | 3 node, K8s v1.36.1 |
-| 1.2 | Cài OpenFaaS | ✅ Done | Helm chart, 4 lỗi đã fix |
-| 1.3 | Deploy function test | ✅ Done | `figlet` từ store |
-| 1.4 | Gọi function test | ✅ Done | ASCII art output đúng |
-
-### Files được tạo trong Step 1
-
-| File | Nội dung |
-|------|----------|
-| `infra/kind-config.yaml` | Config Kind cluster (3 node, port mappings) |
-| `infra/openfaas-password.txt` | Password admin OpenFaaS (lấy từ K8s secret) |
-
-### ⚠️ Lưu ý sau khi clear session
-
-Mỗi lần mở session mới, cần chạy lại:
-
-```bash
-# Reconnect vào Kind cluster
-export KUBECONFIG=~/.kube/config
-kubectl config use-context kind-faas-demo
-
-# Port-forward OpenFaaS gateway (bắt buộc)
-kubectl -n openfaas port-forward svc/gateway 8080:8080 &
-
-# Set env
-export OPENFAAS_URL=http://127.0.0.1:8080
-```
-
-Và đảm bảo Docker Desktop đang chạy.
-
----
-
 ## 1.5 — Cài Prometheus + Grafana
 
 ### Thêm Helm repo
@@ -467,8 +431,6 @@ curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/login
 
 ---
 
----
-
 ## 1.6 — Cấu hình Prometheus scrape OpenFaaS metrics
 
 ### Kiểm tra metrics endpoint
@@ -621,7 +583,3 @@ export OPENFAAS_URL=http://127.0.0.1:8080
 ```
 
 Và đảm bảo Docker Desktop đang chạy.
-
----
-
-## 1.6 — Cấu hình Prometheus scrape OpenFaaS metrics
