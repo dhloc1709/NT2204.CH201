@@ -1,0 +1,48 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Azure Dataset (quá nặng, tải riêng khi cần)
+data/azure/
+*.tar.xz
+*.tar.gz
+
+# Models (có thể train lại)
+models/lstm_full.pt
+models/training_curves.png
+
+# Docker / Kind
+*.docker/
+kind-config.yaml.bak
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Prometheus / Grafana data
+*.db
+*.wal
+
+# Logs
+*.log
+
+# Secrets
+infra/openfaas-password.txt
+
+# OpenFaaS build artifacts
+functions/build/
+template/

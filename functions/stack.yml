@@ -1,0 +1,20 @@
+version: 1.0
+provider:
+  name: openfaas
+  gateway: http://127.0.0.1:8080
+
+functions:
+  fn-light:
+    lang: python3-http
+    handler: ./fn-light
+    image: fn-light:latest
+
+  fn-medium:
+    lang: python3-http
+    handler: ./fn-medium
+    image: fn-medium:latest
+
+  fn-heavy:
+    lang: python3-http-debian
+    handler: ./fn-heavy
+    image: fn-heavy:latest
