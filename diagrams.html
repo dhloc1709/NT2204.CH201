@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NT2204 - Kiến trúc hệ thống</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+  body { font-family: 'Segoe UI', sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; background: #f5f5f5; }
+  h1 { color: #1a1a2e; border-bottom: 3px solid #16213e; padding-bottom: 10px; }
+  h2 { color: #0f3460; margin-top: 40px; }
+  .mermaid { background: white; border-radius: 8px; padding: 20px; margin: 10px 0; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+  .note { background: #fff3cd; border-left: 4px solid #ffc107; padding: 10px 15px; margin: 10px 0; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<h1>NT2204.CH201 — Kiến trúc hệ thống (Biểu đồ trực quan)</h1>
+<p>Mở file này bằng browser. Có thể zoom in/out. Các biểu đồ đều có thể bấm vào để phóng to.</p>
+
+<!-- ============================================================ -->
+<h2>1. Tổng quan 10 bước của dự án</h2>
+
+<div class="mermaid">
+flowchart LR
+    S0[Step 0<br/>Cài tools] --> S1[Step 1<br/>Dựng hạ tầng]
+    S1 --> S2[Step 2<br/>Viết 3 hàm]
+    S2 --> S3[Step 3<br/>Tạo workload giả]
+    S3 --> S4[Step 4<br/>Thu thập data]
+    S4 --> S5[Step 5<br/>Feature engineering]
+    S5 --> S6[Step 6<br/>Train LSTM]
+    S6 --> S7[Step 7<br/>Train baseline]
+    S7 --> S8[Step 8<br/>Scheduler]
+    S8 --> S9[Step 9<br/>Thí nghiệm]
+    S9 --> S10[Step 10<br/>Demo + Báo cáo]
+
+    style S0 fill:#e8e8e8
+    style S1 fill:#a8d8ea
+    style S2 fill:#a8d8ea
+    style S3 fill:#a8d8ea
+    style S4 fill:#f8d7a8
+    style S5 fill:#f8d7a8
+    style S6 fill:#a8f0a8
+    style S7 fill:#a8f0a8
+    style S8 fill:#d4a8f0
+    style S9 fill:#d4a8f0
+    style S10 fill:#e8e8e8
+</div>
+
+<div class="note">
+<b>Màu sắc:</b>
+<span style="background:#a8d8ea;padding:2px 8px;border-radius:4px">Xanh</span> = Hạ tầng & code |
+<span style="background:#f8d7a8;padding:2px 8px;border-radius:4px">Cam</span> = Dữ liệu |
+<span style="background:#a8f0a8;padding:2px 8px;border-radius:4px">Xanh lá</span> = Huấn luyện model |
+<span style="background:#d4a8f0;padding:2px 8px;border-radius:4px">Tím</span> = Vận hành & đánh giá
+</div>
+
+<!-- ============================================================ -->
+<h2>2. Step 1 — Hạ tầng sau khi dựng xong</h2>
+
+<div class="mermaid">
+graph TB
+    subgraph LAPTOP["Laptop của bạn (macOS/Windows)"]
+        BROWSER["Browser<br/>Grafana :3000"]
+        CURL["curl / Locust<br/>gọi API :8080"]
+    end
+
+    subgraph KIND["Kind Cluster (3 Docker container giả lập 3 máy K8s)"]
+        subgraph CP["Control Plane (não bộ)"]
+            SCHED["K8s Scheduler<br/>quyết định pod chạy ở đâu"]
+        end
+
+        subgraph W1["Worker 1"]
+            GW["OpenFaaS Gateway<br/>port 8080 (API)<br/>port 8082 (metrics)"]
+            NATS["NATS<br/>hàng đợi async"]
+            QW["Queue Worker"]
+        end
+
+        subgraph W2["Worker 2"]
+            FN["Function Pod<br/>fn-light / fn-medium / fn-heavy"]
+            PROM["Prometheus<br/>thu thập metrics mỗi 15s"]
+            GRAF["Grafana<br/>dashboard"]
+        end
+    end
+
+    CURL -->|port-forward| GW
+    GW -->|forward request| FN
+    FN -->|trả kết quả| GW
+    GW -->|trả response| CURL
+
+    GW -->|scrape mỗi 15s| PROM
+    PROM -->|đọc data| GRAF
+    BROWSER -->|port-forward| GRAF
+
+    style LAPTOP fill:#ffe0b2
+    style KIND fill:#e0f0ff
+    style CP fill:#fff9c4
+    style W1 fill:#e8f5e9
+    style W2 fill:#e8f5e9
+</div>
+
+<!-- ============================================================ -->
+<h2>3. Step 2 — Hành trình 1 HTTP request</h2>
+
+<div class="mermaid">
+sequenceDiagram
+    actor User as Người dùng (curl)
+    participant PF as kubectl port-forward
+    participant GW as OpenFaaS Gateway
+    participant SVC as K8s Service (fn-light)
+    participant WD as fwatchdog (trong pod)
+    participant FL as Flask + index.py
+    participant H as handler.py (code của bạn)
+
+    User->>PF: POST /function/fn-light {"msg":"hi"}
+    PF->>GW: forward TCP
+
+    Note over GW: 1. Kiểm tra auth (basic auth)
+    Note over GW: 2. Đọc URL → tên function = fn-light
+    Note over GW: 3. Tìm Service có label faas_function=fn-light
+
+    GW->>SVC: forward HTTP request
+    SVC->>WD: load balance đến 1 pod
+
+    Note over WD: Reverse proxy, forward đến Flask
+
+    WD->>FL: HTTP localhost:5000
+    FL->>FL: Tạo Event(body, headers, method)
+    FL->>FL: Tạo Context(hostname)
+    FL->>H: handle(event, context)
+    H->>H: json.loads(event.body)
+    H->>H: Xử lý logic
+    H-->>FL: return (dict, 200, headers)
+    FL->>FL: format_response() → HTTP response
+    FL-->>WD: HTTP response
+    WD-->>SVC: HTTP response
+    SVC-->>GW: HTTP response
+    GW-->>PF: HTTP response
+    PF-->>User: {"function":"fn-light","input":{"msg":"hi"},...}
+</div>
+
+<!-- ============================================================ -->
+<h2>4. Step 2 — Template hoạt động thế nào</h2>
+
+<div class="mermaid">
+flowchart TB
+    subgraph BEFORE["Trước khi build"]
+        CODE["fn-light/<br/>├── handler.py<br/>└── requirements.txt"]
+        TPL["template/python3-http/<br/>├── Dockerfile<br/>├── index.py<br/>├── requirements.txt<br/>└── function/<br/>    ├── handler.py (mẫu)<br/>    └── requirements.txt (trống)"]
+    end
+
+    subgraph BUILD["faas-cli build"]
+        COPY["Copy code bạn đè lên template<br/>fn-light/handler.py → function/handler.py"]
+        DOCKER["docker build<br/>chạy từng dòng Dockerfile"]
+    end
+
+    subgraph AFTER["Image fn-light:latest"]
+        RESULT["/usr/bin/fwatchdog<br/>/home/app/<br/>├── index.py (của template)<br/>├── flask, waitress (của template)<br/>└── function/<br/>    └── handler.py (CỦA BẠN)"]
+    end
+
+    CODE --> COPY
+    TPL --> COPY
+    COPY --> DOCKER
+    DOCKER --> RESULT
+
+    style BEFORE fill:#fff3e0
+    style BUILD fill:#e3f2fd
+    style AFTER fill:#e8f5e9
+</div>
+
+<!-- ============================================================ -->
+<h2>5. Step 2 — 3 hàm khác nhau thế nào</h2>
+
+<div class="mermaid">
+graph LR
+    subgraph LIGHT["fn-light"]
+        L1["Dependencies: 0"]
+        L2["Template: Alpine"]
+        L3["Image: ~60MB"]
+        L4["Cold start: ~10ms"]
+        L5["Mô phỏng: REST API đơn giản"]
+    end
+
+    subgraph MEDIUM["fn-medium"]
+        M1["Dependencies: numpy, pandas"]
+        M2["Template: Alpine"]
+        M3["Image: ~300MB"]
+        M4["Cold start: ~200ms"]
+        M5["Mô phỏng: Data processing"]
+    end
+
+    subgraph HEAVY["fn-heavy"]
+        H1["Dependencies: torch"]
+        H2["Template: Debian"]
+        H3["Image: ~1.2GB"]
+        H4["Cold start: ~1s"]
+        H5["Mô phỏng: ML inference"]
+    end
+
+    style LIGHT fill:#c8e6c9
+    style MEDIUM fill:#fff9c4
+    style HEAVY fill:#ffcdd2
+</div>
+
+<!-- ============================================================ -->
+<h2>6. Step 4 — Đường đi của data local</h2>
+
+<div class="mermaid">
+flowchart TB
+    subgraph GEN["1. Sinh dữ liệu"]
+        LOCUST["Locust (laptop)"]
+    end
+
+    subgraph K8S["2. Trong K8s (Kind)"]
+        FN2["Function Pods<br/>fn-light/medium/heavy"]
+        GW2["OpenFaaS Gateway<br/>đếm: mỗi request +1<br/>đo: latency từng request<br/>xuất ra: port 8082/metrics"]
+        PROM2["Prometheus<br/>scrape /metrics mỗi 15s<br/>lưu vào database nội bộ<br/>retention = 2 giờ"]
+    end
+
+    subgraph COLLECT["3. Kéo data về repo"]
+        PF2["kubectl port-forward<br/>prometheus-operated 9090:9090"]
+        SCRIPT["query_prometheus.py<br/>gọi HTTP API của Prometheus<br/>parse JSON → DataFrame<br/>lưu file .parquet"]
+        FILE["data/local/<br/>metrics_20240611_1200.parquet"]
+    end
+
+    LOCUST -->|POST /function/fn-*| FN2
+    FN2 -->|response| GW2
+    GW2 -->|port 8082| PROM2
+    PROM2 -->|HTTP API :9090| PF2
+    PF2 --> SCRIPT
+    SCRIPT --> FILE
+
+    style GEN fill:#e8f5e9
+    style K8S fill:#e3f2fd
+    style COLLECT fill:#fff3e0
+</div>
+
+<!-- ============================================================ -->
+<h2>7. Step 4 — Cấu hình kết nối Prometheus ↔ OpenFaaS</h2>
+
+<div class="mermaid">
+flowchart LR
+    subgraph CFG["3 mảnh config"]
+        SVC["Service 'gateway'<br/>namespace: openfaas<br/>labels:<br/>  app: openfaas<br/>  component: gateway<br/>ports:<br/>  - 8080 (API)<br/>  - 8082 (metrics)"]
+
+        SM["ServiceMonitor<br/>namespace: mon<br/>labels:<br/>  release: monitoring<br/>spec chọn:<br/>  app=openfaas<br/>  component=gateway<br/>endpoint: port metrics<br/>interval: 15s"]
+
+        PROMCFG["Prometheus<br/>namespace: mon<br/>serviceMonitorSelector:<br/>  release: monitoring<br/>retention: 2h"]
+    end
+
+    SVC -->|"ServiceMonitor<br/>match label"| SM
+    SM -->|"Prometheus đọc<br/>ServiceMonitor có label<br/>release=monitoring"| PROMCFG
+
+    style CFG fill:#f3e5f5
+</div>
+
+<div class="note">
+<b>Cần cả 3 mảnh khớp nhau thì Prometheus mới scrape được:</b><br/>
+1. Service phải có port tên "metrics" + label <code>app: openfaas, component: gateway</code><br/>
+2. ServiceMonitor phải chọn đúng label đó + có label <code>release: monitoring</code><br/>
+3. Prometheus phải được cấu hình tìm ServiceMonitor có label <code>release: monitoring</code>
+</div>
+
+<!-- ============================================================ -->
+<h2>8. Luồng tổng của toàn bộ dự án</h2>
+
+<div class="mermaid">
+flowchart TB
+    subgraph INPUT["Đầu vào"]
+        AZ["Azure Dataset<br/>14 ngày, 12.5B requests"]
+        LOCAL["Local Metrics<br/>từ Prometheus"]
+    end
+
+    subgraph PROCESS["Xử lý"]
+        PARSE["parse_azure_dataset.py<br/>20160 phút → 4032 window 5-phút"]
+        FEAT["feature_engineering.py<br/>26 features<br/>12-step sliding windows"]
+    end
+
+    subgraph TRAIN["Huấn luyện"]
+        LSTM["train_lstm.py<br/>LSTM 2-layer<br/>36,641 params<br/>R² = 0.77"]
+        BASE["train_baselines.py<br/>ARIMA R² = -0.19<br/>GradientBoosting R² = 0.68"]
+    end
+
+    subgraph RUN["Vận hành"]
+        SCHED["scheduler.py<br/>Mỗi 60s:<br/>1. Query Prometheus<br/>2. LSTM inference<br/>3. Cost-aware decision<br/>4. Scale K8s"]
+    end
+
+    subgraph EVAL["Đánh giá"]
+        EXP["run_experiment.py<br/>5 strategies × 4 workloads<br/>So sánh cold start + cost"]
+    end
+
+    INPUT --> PROCESS
+    PROCESS --> TRAIN
+    TRAIN --> RUN
+    RUN --> EVAL
+
+    style INPUT fill:#e8e8e8
+    style PROCESS fill:#f8d7a8
+    style TRAIN fill:#a8f0a8
+    style RUN fill:#d4a8f0
+    style EVAL fill:#a8d8ea
+</div>
+
+</body>
+</html>
