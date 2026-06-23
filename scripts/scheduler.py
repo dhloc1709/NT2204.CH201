@@ -30,12 +30,10 @@ from train_lstm import LSTMPredictor
 from common import (
     FUNCTIONS, FUNCTION_DIST, FUNCTION_NAMESPACE,
     WINDOW_SIZE, MIN_WARM, BUFFER_FACTOR,
+    FILE_LSTM_BEST, FILE_SCALER,
     kubectl_scale, kubectl_scale_all, kubectl_get_replicas,
     get_invocation_history,
 )
-
-MODEL_PATH = Path("../models/lstm_best.pt")
-SCALER_PATH = Path("../data/features/scaler_params.json")
 DEFAULT_ALPHA = 0.7
 
 logging.basicConfig(level=logging.INFO,
@@ -86,11 +84,11 @@ def engineer_features_online(series) -> np.ndarray:
 # LSTM Inference
 # ═══════════════════════════════════════════════════════
 def load_model() -> Tuple[LSTMPredictor, dict]:
-    checkpoint = torch.load(MODEL_PATH, map_location="cpu", weights_only=False)
+    checkpoint = torch.load(FILE_LSTM_BEST, map_location="cpu", weights_only=False)
     model = LSTMPredictor(checkpoint["input_dim"])
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
-    with open(SCALER_PATH) as f:
+    with open(FILE_SCALER) as f:
         scaler = json.load(f)
     return model, scaler
 

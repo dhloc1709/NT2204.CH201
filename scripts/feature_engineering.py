@@ -19,9 +19,9 @@ from pathlib import Path
 from sklearn.preprocessing import MinMaxScaler
 import torch
 
-DATA_DIR = Path("../data/processed")
-OUT_DIR = Path("../data/features")
-OUT_DIR.mkdir(exist_ok=True)
+from common import DIR_PROCESSED, DIR_FEATURES, FILE_AZURE_5MIN
+DATA_DIR = DIR_PROCESSED
+OUT_DIR = DIR_FEATURES
 
 # Config
 WINDOW_SIZE = 12       # 12 steps × 5 phút = 60 phút lịch sử
@@ -31,9 +31,11 @@ VAL_RATIO = 0.15
 TEST_RATIO = 0.15
 
 
-def load_data(filepath: str = "azure_invocations_5min.parquet") -> pd.DataFrame:
+def load_data(filepath = None) -> pd.DataFrame:
     """Load dữ liệu đã parse"""
-    df = pd.read_parquet(DATA_DIR / filepath)
+    if filepath is None:
+        filepath = FILE_AZURE_5MIN
+    df = pd.read_parquet(filepath)
     print(f"Loaded {len(df)} rows from {filepath}")
     return df
 

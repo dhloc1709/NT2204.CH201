@@ -22,8 +22,8 @@ from common import (
     get_p95_latency, get_cold_start_rate, prom_query_instant,
 )
 
-RESULTS_DIR = Path("../data/experiments")
-RESULTS_DIR.mkdir(exist_ok=True)
+from common import DIR_EXPERIMENTS
+RESULTS_DIR = DIR_EXPERIMENTS
 
 WORKLOADS = ["bursty", "periodic", "diurnal", "sparse"]
 STRATEGIES = ["no-pre-warm", "keep-alive", "arima", "gboost", "lstm"]

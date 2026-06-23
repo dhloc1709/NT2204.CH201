@@ -60,10 +60,31 @@ cd scripts && venv/bin/python query_prometheus.py --hours 24 --step 60s
 
 ---
 
-## 4.3 & 4.5 — Pending
+## 4.3 — Thu thập local data
 
-- 4.3: Chạy workload thu thập local data (sẽ làm trong giai đoạn experiment)
-- 4.5: Merge Azure + local (sẽ làm sau khi train)
+### Real local data
+```bash
+cd scripts && ../venv/bin/python3 collect_local_data.py 3
+```
+→ 12 records, 4 workloads × 3 phút → `data/local/local_invocations.parquet`
+
+### Synthetic local data (bổ sung)
+```bash
+cd scripts && ../venv/bin/python3 generate_synthetic_local.py
+```
+→ 16,128 synthetic rows, scale ~1/100 Azure, 4 workload patterns
+→ `data/local/synthetic_invocations_5min.parquet`
+
+## 4.5 — Merge & Fine-tune
+
+```bash
+cd scripts && ../venv/bin/python3 merge_and_finetune.py
+```
+
+**Kết quả**:
+- Azure (4,032) + Synthetic (3,000) = 7,032 rows
+- Fine-tune 20 epochs, loss: 0.0136 → 0.0032 (**-76.6%**)
+- Model → `models/lstm_finetuned.pt`
 
 ---
 

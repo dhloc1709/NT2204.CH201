@@ -13,9 +13,9 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 
-RESULTS_DIR = Path("../data/experiments")
-OUTPUT_DIR = Path("../data/evaluation")
-OUTPUT_DIR.mkdir(exist_ok=True)
+from common import DIR_EXPERIMENTS, DIR_EVALUATION
+RESULTS_DIR = DIR_EXPERIMENTS
+OUTPUT_DIR = DIR_EVALUATION
 
 STRATEGIES = ["no-pre-warm", "keep-alive", "arima", "gboost", "lstm"]
 WORKLOADS = ["bursty", "periodic", "diurnal", "sparse"]

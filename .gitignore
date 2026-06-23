@@ -46,3 +46,4 @@ infra/openfaas-password.txt
 # OpenFaaS build artifacts
 functions/build/
 template/
+SKILL.md

@@ -12,7 +12,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 PROMETHEUS_URL = "http://localhost:9090"
-OUT_DIR = Path("../data/local")
+from common import DIR_LOCAL
+OUT_DIR = DIR_LOCAL
 
 # Các query Prometheus cho OpenFaaS metrics
 QUERIES = {

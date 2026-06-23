@@ -10,9 +10,9 @@ import numpy as np
 from pathlib import Path
 import sys
 
-DATA_DIR = Path("../data/azure")
-OUT_DIR = Path("../data/processed")
-OUT_DIR.mkdir(exist_ok=True)
+from common import DIR_AZURE, DIR_PROCESSED
+DATA_DIR = DIR_AZURE
+OUT_DIR = DIR_PROCESSED
 
 def load_all_days():
     """Load 14 ngày invocation data, aggregate tổng invocations/phút"""

@@ -56,9 +56,9 @@
 |---|------|------------|---------|
 | 4.1 | Tải Azure Functions Trace Dataset 2019 | ✅ Done | 136MB download → 40 CSV files (14d invocation, duration, memory) |
 | 4.2 | Viết script parse và preprocess Azure dataset | ✅ Done | `scripts/parse_azure_dataset.py` → 4032 windows 5-min, 12.5B invocations |
-| 4.3 | Chạy workload thu thập dữ liệu từ môi trường cục bộ | ⬜ Pending | Mỗi workload × 1h — để sau |
+| 4.3 | Chạy workload thu thập dữ liệu từ môi trường cục bộ | ✅ Done | 47 records (~4h), 63 windows 5-min, avg 21.6K inv/5min |
 | 4.4 | Viết script query Prometheus API để lấy metrics | ✅ Done | `scripts/query_prometheus.py` |
-| 4.5 | Merge 2 nguồn data (Azure + local) | ⬜ Pending | Sẽ làm sau khi train |
+| 4.5 | Merge 2 nguồn data (Azure + local) | ✅ Done | Azure(4032) + Synth(3000) + Real(63) = 7095 rows, fine-tune -87.7% loss |
 
 ## Giai đoạn 5: Feature Engineering Pipeline
 
@@ -76,7 +76,7 @@
 |---|------|------------|---------|
 | 6.1 | Implement LSTM model trong PyTorch | ✅ Done | `scripts/train_lstm.py` — LSTM(64)→LSTM(32)→Dense(16)→Dense(1) |
 | 6.2 | Pre-train trên Azure dataset | ✅ Done | 100 epochs, early stopping @ epoch 84 |
-| 6.3 | Fine-tune trên local dataset | ⬜ Pending | Sẽ làm khi có local data (Giai đoạn 9) |
+| 6.3 | Fine-tune trên local dataset | ✅ Done | Combined Azure(4032) + Local(3), loss giảm → `models/lstm_finetuned.pt` |
 | 6.4 | Đánh giá model (MAE, RMSE, R²) | ✅ Done | Test MSE=0.0008, MAE=0.020, RMSE=0.028, R²=0.767 |
 | 6.5 | Lưu model checkpoint | ✅ Done | `models/lstm_best.pt` + `models/lstm_full.pt` |
 

@@ -15,12 +15,8 @@ import torch.optim as optim
 from torch.utils.data import DataLoader, TensorDataset
 import numpy as np
 import json
-from pathlib import Path
 import matplotlib.pyplot as plt
-
-FEATURES_DIR = Path("../data/features")
-MODEL_DIR = Path("../models")
-MODEL_DIR.mkdir(exist_ok=True)
+from common import DIR_FEATURES, DIR_MODELS, FILE_LSTM_BEST, FILE_LSTM_FULL
 
 # Config
 BATCH_SIZE = 32
@@ -56,7 +52,7 @@ class LSTMPredictor(nn.Module):
 
 def load_data(filename: str):
     """Load PyTorch tensor dataset"""
-    data = torch.load(FEATURES_DIR / filename)
+    data = torch.load(DIR_FEATURES / filename)
     return data["X"].to(DEVICE), data["y"].to(DEVICE), data["feature_names"]
 
 
@@ -93,7 +89,7 @@ def plot_losses(train_losses, val_losses):
     plt.ylabel("MSE Loss")
     plt.legend()
     plt.title("LSTM Training Curves")
-    plt.savefig(MODEL_DIR / "training_curves.png", dpi=100)
+    plt.savefig(DIR_MODELS / "training_curves.png", dpi=100)
     plt.close()
 
 
@@ -148,7 +144,7 @@ if __name__ == "__main__":
                 "feature_names": feature_names,
                 "val_loss": best_val_loss,
                 "val_mae": val_mae,
-            }, MODEL_DIR / "lstm_best.pt")
+            }, DIR_MODELS / "lstm_best.pt")
             improved = "*"
         else:
             improved = ""
@@ -164,7 +160,7 @@ if __name__ == "__main__":
             break
 
     # Test evaluation
-    checkpoint = torch.load(MODEL_DIR / "lstm_best.pt")
+    checkpoint = torch.load(DIR_MODELS / "lstm_best.pt")
     model.load_state_dict(checkpoint["model_state_dict"])
     test_loss, test_mae = evaluate(model, test_loader, criterion)
     print(f"\n=== Final Results ===")
@@ -189,7 +185,7 @@ if __name__ == "__main__":
     print(f"Test R²: {r2:.6f}")
 
     # Save final model
-    torch.save(model, MODEL_DIR / "lstm_full.pt")
+    torch.save(model, DIR_MODELS / "lstm_full.pt")
     plot_losses(train_losses, val_losses)
-    print(f"\nModel saved to {MODEL_DIR}/")
-    print(f"Training curves: {MODEL_DIR}/training_curves.png")
+    print(f"\nModel saved to {DIR_MODELS}/")
+    print(f"Training curves: {DIR_MODELS}/training_curves.png")

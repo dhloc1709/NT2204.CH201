@@ -1,15 +1,46 @@
 """
-Shared module: Prometheus queries, K8s operations, constants.
-Dùng chung bởi scheduler.py, demo.py, run_experiment.py.
+Shared module: Prometheus queries, K8s operations, paths, constants.
+Dùng chung bởi tất cả scripts trong project.
 """
 import subprocess
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Dict, List, Tuple
 
 import pandas as pd
 import numpy as np
 import requests
+
+# ─── Project Root ───────────────────────────────────────
+ROOT = Path(__file__).resolve().parent.parent
+
+# ─── Paths ──────────────────────────────────────────────
+DIR_DATA = ROOT / "data"
+DIR_AZURE = DIR_DATA / "azure"
+DIR_PROCESSED = DIR_DATA / "processed"
+DIR_FEATURES = DIR_DATA / "features"
+DIR_LOCAL = DIR_DATA / "local"
+DIR_EXPERIMENTS = DIR_DATA / "experiments"
+DIR_EVALUATION = DIR_DATA / "evaluation"
+DIR_MODELS = ROOT / "models"
+DIR_SCRIPTS = ROOT / "scripts"
+DIR_LOCUST = ROOT / "locust"
+DIR_INFRA = ROOT / "infra"
+
+FILE_SCALER = DIR_FEATURES / "scaler_params.json"
+FILE_LSTM_BEST = DIR_MODELS / "lstm_best.pt"
+FILE_LSTM_FULL = DIR_MODELS / "lstm_full.pt"
+FILE_LSTM_FINETUNED = DIR_MODELS / "lstm_finetuned.pt"
+FILE_AZURE_5MIN = DIR_PROCESSED / "azure_invocations_5min.parquet"
+FILE_AZURE_1MIN = DIR_PROCESSED / "azure_invocations_1min.parquet"
+FILE_LOCAL_INV = DIR_LOCAL / "local_invocations.parquet"
+FILE_MODEL_COMPARISON = DIR_MODELS / "model_comparison.csv"
+
+# Đảm bảo thư mục tồn tại
+for d in [DIR_DATA, DIR_PROCESSED, DIR_FEATURES, DIR_LOCAL,
+          DIR_EXPERIMENTS, DIR_EVALUATION, DIR_MODELS]:
+    d.mkdir(parents=True, exist_ok=True)
 
 # ─── Constants ──────────────────────────────────────────
 PROMETHEUS_URL = "http://localhost:9090"

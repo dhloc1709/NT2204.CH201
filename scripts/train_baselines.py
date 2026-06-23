@@ -6,17 +6,13 @@ import pandas as pd
 import numpy as np
 import torch
 import json
-from pathlib import Path
-
-DATA_DIR = Path("../data/features")
-MODEL_DIR = Path("../models")
-RESULTS_DIR = Path("../models")
+from common import DIR_FEATURES, DIR_MODELS, FILE_AZURE_5MIN, FILE_MODEL_COMPARISON
 
 DEVICE = torch.device("cpu")
 
 
 def load_raw_data():
-    df = pd.read_parquet("../data/processed/azure_invocations_5min.parquet")
+    df = pd.read_parquet(BASE_DIR / "data/processed/azure_invocations_5min.parquet")
     return df["invocations_5min"].values
 
 
@@ -79,15 +75,15 @@ def xgboost_forecast(X_train, y_train_window, X_test):
 # ─── LSTM ───
 def lstm_load_and_predict():
     """Inference LSTM trên test set"""
-    test_data = torch.load(DATA_DIR / "test.pt")
+    test_data = torch.load(DIR_FEATURES / "test.pt")
     X_test = test_data["X"]
     y_test = test_data["y"]
 
-    with open(DATA_DIR / "scaler_params.json") as f:
+    with open(DIR_FEATURES / "scaler_params.json") as f:
         scaler = json.load(f)
 
     from train_lstm import LSTMPredictor
-    checkpoint = torch.load(MODEL_DIR / "lstm_best.pt", map_location=DEVICE, weights_only=False)
+    checkpoint = torch.load(DIR_MODELS / "lstm_best.pt", map_location=DEVICE, weights_only=False)
     model = LSTMPredictor(checkpoint["input_dim"])
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
