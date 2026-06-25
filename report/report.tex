@@ -18,25 +18,35 @@
 \geometry{margin=2.5cm}
 \hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
 
-% ─── Title Page ────────────────────────────────────
-\title{%
-  \vspace{-2cm}
-  \IfFileExists{../images/logo-uit.png}
-    {\includegraphics[height=3cm]{../images/logo-uit.png}\\[12pt]}
-    {\fbox{\parbox{6cm}{\centering\small Tải logo UIT từ\\\texttt{www.uit.edu.vn}\\và lưu vào \texttt{images/logo-uit.png}}}\\[12pt]}
-  \vspace{12pt}
-  \textbf{\Large ĐỒ ÁN TỐT NGHIỆP}\\[16pt]
-  \textbf{Dự đoán và Pre-warm Container dựa trên LSTM\\nhằm Giảm Cold Start trong Nền tảng Serverless FaaS}\\[20pt]
-}
-\author{%
-  \textbf{Sinh viên thực hiện:} Hoàng Lộc\\[4pt]
-  \textbf{Giảng viên hướng dẫn:} TS. Nguyễn Văn A\\[20pt]
-}
-\date{TP. Hồ Chí Minh, tháng 6 năm 2026}
-
 \begin{document}
-\maketitle
+
+% ─── Trang bìa ────────────────────────────────────
+\begin{titlepage}
 \thispagestyle{empty}
+\centering
+
+\IfFileExists{../images/logo-uit.png}
+  {\includegraphics[height=3cm]{../images/logo-uit.png}}
+  {\fbox{\parbox{6cm}{\centering\small Tải logo UIT từ\\\texttt{www.uit.edu.vn}\\và lưu vào \texttt{images/logo-uit.png}}}}
+
+\vspace{24pt}
+
+{\Large\textbf{ĐỒ ÁN TỐT NGHIỆP}}
+
+\vspace{16pt}
+
+{\Large\textbf{Dự đoán và Pre-warm Container dựa trên LSTM\\nhằm Giảm Cold Start trong Nền tảng Serverless FaaS}}
+
+\vspace{32pt}
+
+\textbf{Sinh viên thực hiện:} Hoàng Lộc\\[8pt]
+\textbf{Giảng viên hướng dẫn:} TS. Huỳnh Văn Đặng
+
+\vfill
+
+\textbf{TP. Hồ Chí Minh, tháng 6 năm 2026}
+
+\end{titlepage}
 
 % ─── Lời cảm ơn ────────────────────────────────────
 \newpage
