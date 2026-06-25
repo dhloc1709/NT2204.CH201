@@ -1,0 +1,609 @@
+\documentclass[12pt,a4paper]{article}
+
+% ─── Packages ──────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[vietnamese,english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{geometry}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{indentfirst}
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+
+% ─── Title Page ────────────────────────────────────
+\title{%
+  \vspace{-2cm}
+  \IfFileExists{../images/logo-uit.png}
+    {\includegraphics[height=3cm]{../images/logo-uit.png}\\[12pt]}
+    {\fbox{\parbox{6cm}{\centering\small Tải logo UIT từ\\\texttt{www.uit.edu.vn}\\và lưu vào \texttt{images/logo-uit.png}}}\\[12pt]}
+  \vspace{12pt}
+  \textbf{\Large ĐỒ ÁN TỐT NGHIỆP}\\[16pt]
+  \textbf{Dự đoán và Pre-warm Container dựa trên LSTM\\nhằm Giảm Cold Start trong Nền tảng Serverless FaaS}\\[20pt]
+}
+\author{%
+  \textbf{Sinh viên thực hiện:} Hoàng Lộc\\[4pt]
+  \textbf{Giảng viên hướng dẫn:} TS. Nguyễn Văn A\\[20pt]
+}
+\date{TP. Hồ Chí Minh, tháng 6 năm 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+% ─── Lời cảm ơn ────────────────────────────────────
+\newpage
+\section*{Lời cảm ơn}
+\addcontentsline{toc}{section}{Lời cảm ơn}
+
+Em xin gửi lời cảm ơn chân thành đến thầy TS. Nguyễn Văn A, người đã tận tình hướng dẫn, góp ý và định hướng trong suốt quá trình thực hiện đồ án này. Những buổi trao đổi với thầy đã giúp em hiểu sâu hơn về bài toán cold start trong Serverless cũng như cách tiếp cận bằng học máy.
+
+Em cũng xin cảm ơn quý thầy cô Khoa Khoa học và Kỹ thuật Máy tính, Trường Đại học Công nghệ Thông tin -- ĐHQG TP.HCM đã trang bị cho em nền tảng kiến thức vững chắc trong suốt bốn năm học.
+
+Cuối cùng, em xin cảm ơn gia đình và bạn bè đã luôn động viên, hỗ trợ em trong quá trình học tập và nghiên cứu.
+
+\vspace{2cm}
+\begin{flushright}
+TP. Hồ Chí Minh, tháng 6 năm 2026\\
+\textbf{Hoàng Lộc}
+\end{flushright}
+
+% ─── Mục lục ───────────────────────────────────────
+\newpage
+\tableofcontents
+\newpage
+\listoffigures
+\listoftables
+
+% ═══════════════════════════════════════════════════
+\newpage
+\section{Tổng quan}
+% ═══════════════════════════════════════════════════
+
+\subsection{Đặt vấn đề}
+
+Serverless computing, hay cụ thể hơn là mô hình Function-as-a-Service (FaaS), đã thay đổi cách các ứng dụng được triển khai trên cloud. Thay vì phải quản lý máy chủ, nhà phát triển chỉ cần viết function và upload lên nền tảng như AWS Lambda, Azure Functions, Google Cloud Functions. Nền tảng sẽ lo phần còn lại: tự động scale khi có nhiều request, tự thu hồi tài nguyên khi không dùng đến, và chỉ tính tiền theo số lần function thực sự chạy.
+
+Tuy nhiên, FaaS có một điểm yếu cố hữu gọi là \textbf{cold start}. Khi một function không được gọi trong một khoảng thời gian (thường 5--15 phút), nền tảng sẽ thu hồi container để tiết kiệm tài nguyên. Khi có request mới, nền tảng phải cấp phát container mới, khởi tạo runtime, tải code và thư viện -- toàn bộ quá trình này mất từ vài trăm mili-giây đến vài giây tùy vào độ nặng của function. Độ trễ này ảnh hưởng trực tiếp đến trải nghiệm người dùng và các ràng buộc về SLA, đặc biệt với những ứng dụng yêu cầu phản hồi nhanh như API gateway, xử lý ảnh real-time, hay chatbot.
+
+Các giải pháp hiện tại để giảm cold start có thể chia làm ba hướng chính:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{Keep-alive pool}: giữ sẵn một số container luôn trong trạng thái warm. Cách này giảm cold start hiệu quả nhưng lãng phí tài nguyên vì container idle vẫn chiếm CPU và RAM.
+    \item \textbf{Snapshot/Restore}: chụp ảnh trạng thái container đã khởi tạo và khôi phục khi cần. Nhanh hơn keep-alive về mặt khởi tạo, nhưng không hỗ trợ GPU và một số ML workload.
+    \item \textbf{Prediction-based Pre-warming}: dùng học máy để dự đoán khi nào và bao nhiêu request sẽ đến, từ đó pre-warm container \emph{trước} khi request thực sự xuất hiện. Hướng này cân bằng được giữa latency và chi phí tài nguyên.
+\end{enumerate}
+
+Đồ án này đi theo hướng thứ ba: sử dụng mô hình Long Short-Term Memory (LSTM) để dự đoán số lượng function invocation trong tương lai gần, từ đó đưa ra quyết định pre-warm container một cách thông minh.
+
+\subsection{Mục tiêu}
+
+Đồ án hướng đến ba mục tiêu chính:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item Xây dựng mô hình LSTM có khả năng dự đoán số lượng invocation trong 5 phút tiếp theo, dựa trên lịch sử invocation và các đặc trưng thời gian.
+    \item Thiết kế cơ chế ra quyết định pre-warm có tính đến chi phí tài nguyên, cho phép người vận hành điều chỉnh mức độ ưu tiên giữa latency và cost thông qua một tham số $\alpha$.
+    \item Triển khai và đánh giá hệ thống trên hạ tầng Kubernetes thực tế với OpenFaaS, so sánh hiệu quả của LSTM với các phương pháp baseline (no-pre-warm, keep-alive, ARIMA, Gradient Boosting).
+\end{enumerate}
+
+\subsection{Phạm vi}
+
+\begin{itemize}
+    \item Hạ tầng chạy hoàn toàn cục bộ trên Kind (Kubernetes in Docker), không phụ thuộc vào cloud provider.
+    \item Ba function Python với mức cold start khác nhau: Light ($\sim$10ms, stdlib), Medium ($\sim$200ms, numpy+pandas), Heavy ($\sim$1s, PyTorch).
+    \item Bốn workload pattern mô phỏng các kịch bản thực tế: Bursty, Periodic, Diurnal, Sparse.
+    \item Năm chế độ so sánh: No-pre-warm, Keep-alive, ARIMA, Gradient Boosting, và LSTM.
+\end{itemize}
+
+\subsection{Cấu trúc đồ án}
+
+Phần còn lại của đồ án được tổ chức như sau. Chương \ref{sec:background} trình bày cơ sở lý thuyết về Serverless cold start, mô hình LSTM, và các công trình liên quan. Chương \ref{sec:method} mô tả kiến trúc hệ thống, pipeline feature engineering, kiến trúc mô hình LSTM, và cơ chế ra quyết định pre-warm. Chương \ref{sec:experiment} trình bày thiết lập thực nghiệm và phân tích kết quả. Cuối cùng, Chương \ref{sec:conclusion} tổng kết các đóng góp và đề xuất hướng phát triển.
+
+% ═══════════════════════════════════════════════════
+\section{Cơ sở lý thuyết và Nghiên cứu liên quan}
+\label{sec:background}
+% ═══════════════════════════════════════════════════
+
+\subsection{Serverless FaaS và Vòng đời Container}
+
+Trong kiến trúc Serverless FaaS, mỗi function được đóng gói trong một container (hoặc microVM). Vòng đời của container trải qua bốn giai đoạn \cite{kumari2022}:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{Provision}: Container được tạo ra bởi container runtime (containerd, CRI-O).
+    \item \textbf{Initialize}: Language runtime được khởi tạo, thư viện được load vào bộ nhớ.
+    \item \textbf{Execute}: Function code chạy với input từ request.
+    \item \textbf{Cleanup}: Container bị hủy sau một khoảng idle (thường 5--15 phút).
+\end{enumerate}
+
+Cold start xảy ra ở hai giai đoạn đầu -- Provision và Initialize. Đây cũng chính là hai giai đoạn chiếm phần lớn thời gian khởi tạo. Nghiên cứu của Mohan et al.~\cite{mohan2019} chỉ ra rằng riêng việc thiết lập network namespace và virtual ethernet pair đã chiếm khoảng 90\% thời gian khi có nhiều container được tạo đồng thời, do cơ chế khóa toàn cục trong Linux kernel.
+
+Độ trễ cold start thay đổi đáng kể tùy theo kích thước và độ phức tạp của function. Bảng~\ref{tab:coldstart} minh họa ba mức độ được sử dụng trong đồ án:
+
+\begin{table}[h]
+\centering
+\caption{Cold start latency theo loại function}
+\label{tab:coldstart}
+\begin{tabular}{lll}
+\toprule
+\textbf{Loại} & \textbf{Dependencies} & \textbf{Cold start} \\
+\midrule
+Light  & Chỉ stdlib (json, datetime) & $\sim$10ms \\
+Medium & NumPy, Pandas                & $\sim$200ms \\
+Heavy  & PyTorch                      & $\sim$1s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Mô hình LSTM}
+
+LSTM (Long Short-Term Memory) là một biến thể của Recurrent Neural Network, được Hochreiter và Schmidhuber giới thiệu năm 1997 \cite{hochreiter1997}. Khác với RNN truyền thống thường gặp vấn đề vanishing gradient khi xử lý chuỗi dài, LSTM sử dụng cơ chế ba cổng để kiểm soát luồng thông tin:
+
+\begin{itemize}
+    \item \textbf{Forget Gate} ($f_t$): quyết định thông tin nào từ cell state trước bị loại bỏ.
+    \item \textbf{Input Gate} ($i_t$): quyết định thông tin mới nào được ghi vào cell state.
+    \item \textbf{Output Gate} ($o_t$): quyết định output tại timestep hiện tại dựa trên cell state.
+\end{itemize}
+
+Các phương trình toán học của LSTM cell:
+
+\begin{align}
+    f_t &= \sigma(W_f \cdot [h_{t-1}, x_t] + b_f) \\
+    i_t &= \sigma(W_i \cdot [h_{t-1}, x_t] + b_i) \\
+    \tilde{C}_t &= \tanh(W_C \cdot [h_{t-1}, x_t] + b_C) \\
+    C_t &= f_t \cdot C_{t-1} + i_t \cdot \tilde{C}_t \\
+    o_t &= \sigma(W_o \cdot [h_{t-1}, x_t] + b_o) \\
+    h_t &= o_t \cdot \tanh(C_t)
+\end{align}
+
+LSTM được chọn cho bài toán này vì ba lý do. Thứ nhất, invocation pattern trong Serverless thường có tính chu kỳ dài (theo giờ, theo ngày) -- LSTM với cơ chế cell state có thể ghi nhớ các phụ thuộc xa trong quá khứ. Thứ hai, mối quan hệ giữa thời gian, historical invocation, và invocation tương lai là phi tuyến tính -- LSTM xử lý tốt điều này. Thứ ba, LSTM có thể nhận đồng thời nhiều features đầu vào khác nhau trong một sliding window.
+
+\subsection{Các công trình liên quan}
+
+Bảng~\ref{tab:related} tóm tắt các công trình tiêu biểu sử dụng học máy để dự đoán và pre-warm container. Có thể thấy ba điểm chung: (1) LSTM là lựa chọn phổ biến nhất cho bài toán dự đoán invocation, (2) hầu hết các công trình chưa tích hợp cơ chế cost-aware vào quyết định pre-warm, và (3) phần lớn thực nghiệm dừng ở mức simulation.
+
+\begin{table}[h]
+\centering
+\caption{So sánh các công trình prediction-based pre-warming}
+\label{tab:related}
+\footnotesize
+\begin{tabular}{l p{2.2cm} p{2.5cm} p{1.8cm} p{1.8cm} p{1.5cm}}
+\toprule
+\textbf{Công trình} & \textbf{Mô hình} & \textbf{Decision} & \textbf{Nền tảng} & \textbf{Workload} & \textbf{Cost-aware} \\
+\midrule
+ACPM \cite{kumari2024} & LSTM & Sandbox & Simulation & 1 pattern & Không \\
+Vahidinia \cite{vahidinia2023} & RL + LSTM & Q-learning & OpenWhisk & 1--2 patterns & Gián tiếp \\
+LSTM-NB \cite{chen2024} & LSTM + NB & Statistical & SimPy & 1 pattern & Không \\
+SARIMA-LSTM \cite{mao2025} & SARIMA + LSTM & Pred-driven & Kubernetes & 1 pattern & Không \\
+\textbf{Đồ án này} & \textbf{LSTM} & \textbf{Cost-Aware} & \textbf{Kind + OFS} & \textbf{4 patterns} & \textbf{Có} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{ACPM (Kumari \& Sahoo, 2024)}
+
+ACPM \cite{kumari2024} là công trình gần nhất với hướng tiếp cận của đồ án này. Mô hình gồm hai pha: pha đầu dùng LSTM dự đoán số lượng container cần pre-warm, pha hai dùng sandbox mechanism gom nhóm các function tương tự vào chung container. ACPM so sánh với bốn baseline khác nhau và cho kết quả vượt trội về cold start latency. Tuy nhiên, ACPM không có cơ chế cost-aware cho phép điều chỉnh trade-off, và chỉ đánh giá trên một workload pattern duy nhất.
+
+\subsubsection{Vahidinia et al. (2023)}
+
+Nhóm của Vahidinia \cite{vahidinia2023} đề xuất kiến trúc hai lớp kết hợp Reinforcement Learning và LSTM. Lớp RL học function invocation time pattern để quyết định \emph{khi nào} giữ container warm, trong khi lớp LSTM dự đoán \emph{bao nhiêu} container cần pre-warm. Thực nghiệm trên OpenWhisk cho thấy memory consumption giảm 12.73\% và warm container execution tăng 22.65\%. Điểm đáng chú ý là công trình này triển khai trên nền tảng thực tế (OpenWhisk), không dừng ở simulation. Tuy nhiên, RL overhead training khá cao và chưa có so sánh với các ML model khác như ARIMA hay tree-based.
+
+\subsubsection{LSTM-NB (Chen et al., 2024)}
+
+Chen et al.~\cite{chen2024} đề xuất một cách tiếp cận khác biệt: thay vì dự đoán trực tiếp invocation count, LSTM dự đoán tham số $(r, p)$ của phân phối Negative Binomial, sau đó sampling từ phân phối này để quyết định warm hay evict container. Hướng tiếp cận probabilistic này robust hơn với uncertainty. Kết hợp với CHAS (Consistent Hash Affinity Scheduling), hệ thống giảm được 20.1\% cold start rate. Hạn chế chính là toàn bộ thực nghiệm dừng ở mức simulation trên SimPy.
+
+\subsection{Khoảng trống và định hướng}
+
+Từ phân tích trên, đồ án này tập trung vào ba điểm mà các công trình hiện tại chưa làm hoặc làm chưa đầy đủ:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{Cost-aware trade-off}: thêm tham số $\alpha$ cho phép điều chỉnh linh hoạt giữa latency và cost -- không công trình nào trong bảng trên có cơ chế tương tự.
+    \item \textbf{So sánh đa dạng ML models}: so sánh LSTM với cả ARIMA (thống kê) và Gradient Boosting (tree-based) trên cùng điều kiện.
+    \item \textbf{Thực nghiệm đa dạng}: đánh giá trên 4 workload pattern $\times$ 3 function types $\times$ 5 strategies, triển khai trên K8s + OpenFaaS thực tế.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════
+\section{Phương pháp và Thiết kế hệ thống}
+\label{sec:method}
+% ═══════════════════════════════════════════════════
+
+\subsection{Kiến trúc tổng thể}
+
+Hệ thống gồm năm thành phần chính (xem Hình~\ref{fig:architecture}):
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{Locust Workload Generator}: sinh tải với 4 workload pattern (Bursty, Periodic, Diurnal, Sparse), gửi request đến OpenFaaS gateway.
+    \item \textbf{OpenFaaS Gateway}: nhận request, forward đến function tương ứng, expose metrics qua port 8082.
+    \item \textbf{Prometheus + Grafana}: Prometheus scrape metrics từ gateway mỗi 15 giây; Grafana hiển thị dashboard real-time.
+    \item \textbf{LSTM Predictor}: mô hình PyTorch nhận 60 phút lịch sử invocation (12 windows $\times$ 5 phút), dự đoán invocation count trong 5 phút tiếp theo.
+    \item \textbf{Scheduler Service}: vòng lặp chính -- query Prometheus $\to$ feature engineering $\to$ LSTM inference $\to$ cost-aware decision $\to$ gọi K8s API scale deployment.
+\end{enumerate}
+
+\begin{figure}[h]
+\centering
+\framebox{%
+\begin{minipage}{0.92\textwidth}
+\footnotesize\ttfamily
+\begin{tabbing}
+~~~~\=~~~~\=~~~~\=~~~~\=~~~~\=~~~~\=~~~~\=~~~~\=~~~~\=\kill
++-----------+~~+-----------+~~+------------------+\\
+|~~Locust~~~|~~|~~OpenFaaS~|~~|~~Prometheus~+~~~~|\\
+|~Workloads~|-|~~Gateway~~|-|~~Grafana~~~~~~~~~~|\\
++-----------+~~+-----+-----+~~+--------+---------+\\
+~~~~~~~~~~~~~~~~~~~~~|~~~~~~~~~~~~~~~~~|\\
++--------------------+-----------------+---------+\\
+|~~~~~~~~~~~~~SCHEDULER~SERVICE~~~~~~~~~~~~~~~~~~~|\\
+|~~+----------+~+------------+~+--------------+~~|\\
+|~~|Prometheus|-|~Feature~~~~|-|~LSTM~Model~~~|~~|\\
+|~~|~~Query~~~|~|~Engineering|~|~(PyTorch)~~~~|~~|\\
+|~~+----------+~+------------+~+------+-------+~~|\\
+|~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~|~~~~~~~~~~~|\\
+|~~+----------------------------------+--------+~~|\\
+|~~|~~~Cost-Aware~Decision~($\alpha$-tunable)~~~~~~~|~~|\\
+|~~|~~~target~=~max(1,~pred~$\times$~1.2)~~~~~~~~~~|~~|\\
+|~~|~~~CLS~=~$\alpha\cdot$norm(p95)~+~(1-$\alpha$)$\cdot$norm(cost)~|~~|\\
+|~~+------------------+-----------------------+~~|\\
++---------------------+--------------------------+\\
+~~~~~~~~~~~~~~~~~~~~~~|~kubectl~scale\\
+~~~~~~~~~~~~~~+-------+--------+\\
+~~~~~~~~~~~~~~|~~openfaas-fn~~~|\\
+~~~~~~~~~~~~~~|~fn-light/med/~|\\
+~~~~~~~~~~~~~~|~heavy~(pods)~~|\\
+~~~~~~~~~~~~~~+----------------+\\
+\end{tabbing}
+\end{minipage}}
+\caption{Kiến trúc tổng thể hệ thống}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Hạ tầng triển khai}
+
+Toàn bộ hệ thống chạy trên một máy macOS (Apple Silicon) với Docker Desktop. Các công nghệ chính được liệt kê trong Bảng~\ref{tab:infra}.
+
+\begin{table}[h]
+\centering
+\caption{Công nghệ sử dụng}
+\label{tab:infra}
+\begin{tabular}{lll}
+\toprule
+\textbf{Thành phần} & \textbf{Công nghệ} & \textbf{Phiên bản} \\
+\midrule
+Kubernetes       & Kind (Kubernetes in Docker) & v1.36.1 \\
+FaaS Platform    & OpenFaaS                    & 0.27.13 \\
+Monitoring       & Prometheus + Grafana        & v3.12 / 11.6 \\
+Load Generator   & Locust                      & 2.34.0 \\
+ML Framework     & PyTorch                     & 2.12.0 \\
+Baselines        & statsmodels, scikit-learn    & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Dữ liệu}
+
+\subsubsection{Azure Functions Trace 2019}
+
+Dữ liệu chính để huấn luyện mô hình là Azure Functions Trace Dataset 2019 \cite{shahrad2020} -- bộ dữ liệu production được Microsoft công bố, ghi nhận toàn bộ invocation của Azure Functions trong 14 ngày liên tiếp (14/07--28/07/2019). Dataset bao gồm 40 file CSV với ba loại thông tin:
+
+\begin{itemize}
+    \item \textbf{Invocation Counts}: 14 file $\times$ 1440 cột (mỗi cột là 1 phút trong ngày), tổng cộng \textbf{12.5 tỷ invocation}.
+    \item \textbf{Execution Duration}: 14 file chứa phân phối thời gian thực thi (min, max, avg, percentiles).
+    \item \textbf{Memory Allocation}: 12 file chứa phân phối bộ nhớ đã cấp phát.
+\end{itemize}
+
+Dữ liệu được parse và resample về resolution 5 phút, cho ra 4,032 time windows. Đây là dữ liệu production có pattern thực tế, được sử dụng rộng rãi trong cộng đồng nghiên cứu Serverless.
+
+\subsubsection{Dữ liệu cục bộ}
+
+Ngoài Azure dataset, đồ án còn thu thập dữ liệu từ chính môi trường cục bộ:
+
+\begin{itemize}
+    \item \textbf{Real local data}: 47 records thu thập trong $\sim$4 giờ chạy workload liên tục, resample thành 63 windows 5-phút. Trung bình $\sim$21,600 inv/5min -- phản ánh đúng quy mô của môi trường local.
+    \item \textbf{Synthetic local data}: 16,128 records được sinh từ Azure trace với scale $\sim$100$\times$ nhỏ hơn và áp dụng 4 workload pattern. Dữ liệu synthetic dùng để fine-tune mô hình xuống scale local.
+\end{itemize}
+
+\subsection{Feature Engineering}
+
+Dữ liệu thô từ Prometheus được biến đổi qua pipeline feature engineering thành 26 đặc trưng cho mỗi timestep. Bảng~\ref{tab:features} liệt kê chi tiết.
+
+\begin{table}[h]
+\centering
+\caption{26 đặc trưng đầu vào cho LSTM}
+\label{tab:features}
+\begin{tabular}{lll}
+\toprule
+\textbf{Nhóm} & \textbf{Đặc trưng} & \textbf{Số lượng} \\
+\midrule
+Time (raw)    & hour, day\_of\_week, is\_weekend                     & 3  \\
+Time (cyclic) & sin(hour), cos(hour), sin(day), cos(day), hour\_norm & 5  \\
+Lag           & lag\_1 $\dots$ lag\_12 (5p $\to$ 60p trước)           & 12 \\
+Rolling stats & avg\_1w, avg\_12w, std\_12w, min\_12w, max\_12w       & 5  \\
+State         & idle\_steps (số bước liên tiếp $=0$)                  & 1  \\
+\midrule
+\textbf{Tổng} & & \textbf{26} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sliding window sử dụng $W = 12$ timesteps (60 phút lịch sử) để dự đoán 1 timestep tiếp theo (5 phút). Dữ liệu được chuẩn hóa bằng MinMaxScaler và chia theo thứ tự thời gian: Train 70\%, Validation 15\%, Test 15\%.
+
+\subsection{Kiến trúc mô hình LSTM}
+
+Mô hình sử dụng hai tầng LSTM với dropout regularization. Kiến trúc cụ thể như sau: input (batch, 12, 26) $\to$ LSTM(64, return\_sequences=True) $\to$ Dropout(0.2) $\to$ LSTM(32) $\to$ Dropout(0.2) $\to$ Dense(16) + ReLU $\to$ Dense(1). Tổng số tham số: 36,641.
+
+Bảng~\ref{tab:hyperparams} liệt kê các hyperparameters chính.
+
+\begin{table}[h]
+\centering
+\caption{Hyperparameters của mô hình LSTM}
+\label{tab:hyperparams}
+\begin{tabular}{ll}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+Hidden units (LSTM1 / LSTM2) & 64 / 32 \\
+Fully connected layer         & 16 \\
+Dropout rate                  & 0.2 \\
+Batch size                    & 32 \\
+Learning rate                 & $10^{-3}$ \\
+Weight decay                  & $10^{-5}$ \\
+Optimizer                     & Adam \\
+Loss function                 & MSE \\
+Scheduler                     & ReduceLROnPlateau \\
+Early stopping patience       & 15 epochs \\
+Tổng tham số                  & 36,641 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cơ chế ra quyết định Pre-warm}
+
+Sau khi LSTM dự đoán số lượng invocation trong 5 phút tiếp theo ($\hat{y}$), Scheduler tính toán số container cần pre-warm theo công thức:
+
+\begin{equation}
+    target = \max(1,\; \hat{y} \times 1.2)
+\end{equation}
+
+Hệ số 1.2 (buffer 20\%) giúp dự phòng cho trường hợp burst bất ngờ. Quyết định scale được đưa ra như sau:
+
+\begin{equation}
+    action = \begin{cases}
+        \text{SCALE\_UP}(target - current) & \text{nếu } target > current \\
+        \text{SCALE\_DOWN}(current - target) & \text{nếu } current > target \times 1.5 \\
+        \text{KEEP} & \text{trường hợp còn lại}
+    \end{cases}
+\end{equation}
+
+Scale-down chỉ kích hoạt khi over-provisioning vượt 50\% để tránh dao động không cần thiết. Vòng lặp scheduler chạy mỗi 60 giây.
+
+Để đánh giá toàn diện cả latency lẫn resource cost, đồ án đề xuất metric \textbf{Cost-Latency Score (CLS)}:
+
+\begin{equation}
+    CLS = \alpha \cdot \frac{p95_{latency}}{p95_{max}} + (1 - \alpha) \cdot \frac{idle\_cost}{cost_{max}}
+\end{equation}
+
+Tham số $\alpha \in [0, 1]$ cho phép điều chỉnh mức độ ưu tiên: $\alpha = 0.9$ thiên về latency (phù hợp production), $\alpha = 0.3$ thiên về cost (phù hợp dev/test). Mặc định đồ án sử dụng $\alpha = 0.7$.
+
+\subsection{Baseline so sánh}
+
+Để đánh giá hiệu quả của LSTM, đồ án so sánh với bốn baseline:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{No-pre-warm}: scale toàn bộ function về 0 -- mỗi request đều gặp cold start.
+    \item \textbf{Keep-alive}: giữ cố định $N = 5$ container warm cho mỗi function.
+    \item \textbf{ARIMA(5,1,0)}: dự đoán bằng mô hình thống kê ARIMA, fit trên 300 điểm cuối của chuỗi huấn luyện.
+    \item \textbf{Gradient Boosting}: 80 estimators, max\_depth = 4, sử dụng 6 features phẳng từ sliding window.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════
+\section{Thực nghiệm và Đánh giá}
+\label{sec:experiment}
+% ═══════════════════════════════════════════════════
+
+\subsection{Thiết lập thực nghiệm}
+
+\subsubsection{Hàm Serverless}
+
+Ba hàm Python được phát triển và deploy lên OpenFaaS, mỗi hàm có mức cold start khác nhau:
+
+\begin{table}[h]
+\centering
+\caption{Ba hàm Serverless sử dụng trong thực nghiệm}
+\begin{tabular}{llll}
+\toprule
+\textbf{Hàm} & \textbf{Thư viện} & \textbf{Image size} & \textbf{Cold start} \\
+\midrule
+fn-light  & stdlib (json, datetime) & $\sim$50MB  & $\sim$10ms \\
+fn-medium & numpy, pandas            & $\sim$200MB & $\sim$200ms \\
+fn-heavy  & torch                    & $\sim$800MB & $\sim$1s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Workload Patterns}
+
+Bốn workload pattern được triển khai qua Locust với cơ chế LoadTestShape để kiểm soát chính xác số lượng user theo thời gian:
+
+\begin{table}[h]
+\centering
+\caption{Bốn workload pattern thực nghiệm}
+\begin{tabular}{lll}
+\toprule
+\textbf{Pattern} & \textbf{Mô tả} & \textbf{Tham số} \\
+\midrule
+Bursty   & Đột biến theo đợt ngắn         & Idle 10p $\to$ 100 users $\times$ 2p \\
+Periodic & Batch định kỳ                  & 50 users $\times$ 5p mỗi 15p \\
+Diurnal  & Chu kỳ ngày-đêm               & 80 / 30 / 10 users theo giờ \\
+Sparse   & Thưa thớt, phân phối Poisson  & $\sim$5 req/min \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Quy trình thực nghiệm}
+
+Mỗi thực nghiệm được chạy trong 5 phút với một cặp (strategy, workload). Locust sinh tải ở chế độ nền, Scheduler chạy vòng lặp query--predict--scale, và Prometheus được query mỗi 30 giây để thu thập metrics. Các metrics chính gồm: Cold Start Rate, p95 Latency, Idle Resource Cost, và CLS.
+
+\subsection{Kết quả}
+
+\subsubsection{Độ chính xác dự đoán}
+
+Bảng~\ref{tab:prediction} so sánh độ chính xác dự đoán của bốn mô hình trên tập test.
+
+\begin{table}[h]
+\centering
+\caption{Độ chính xác dự đoán trên tập test}
+\label{tab:prediction}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Mô hình} & \textbf{MSE} & \textbf{RMSE} & \textbf{MAE} & \textbf{$R^2$} \\
+\midrule
+Naive              & $7.25 \times 10^{10}$ & 269,242 & 223,568 & -0.880 \\
+ARIMA(5,1,0)       & $4.58 \times 10^{10}$ & 213,959 & 170,476 & -0.187 \\
+Gradient Boosting  & $1.24 \times 10^{10}$ & 111,487 & 79,968  & 0.681 \\
+\textbf{LSTM}      & $\mathbf{8.99 \times 10^{9}}$ & \textbf{94,865} & \textbf{69,248} & \textbf{0.767} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+LSTM đạt $R^2 = 0.767$, cải thiện khoảng 13\% so với Gradient Boosting ($R^2 = 0.681$). Naive và ARIMA đều có $R^2$ âm, nghĩa là dự đoán của hai mô hình này còn tệ hơn cả việc luôn đoán bằng giá trị trung bình. Điều này cho thấy invocation pattern trong môi trường production là phi tuyến tính cao, không phù hợp với các mô hình thống kê tuyến tính như ARIMA.
+
+\subsubsection{Hiệu quả giảm Cold Start}
+
+Bảng~\ref{tab:coldstart_results} tổng hợp kết quả so sánh năm chế độ, tính trung bình trên cả bốn workload pattern.
+
+\begin{table}[h]
+\centering
+\caption{So sánh hiệu quả giảm cold start và chi phí tài nguyên}
+\label{tab:coldstart_results}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Chế độ} & \textbf{Cold Start} & \textbf{p95 Latency} & \textbf{Idle Cost} & \textbf{CLS} \\
+\midrule
+No-pre-warm        & 77.6\% & 1,200ms & 5.7\%  & 0.710 \\
+Keep-alive         & 1.4\%  & 171ms   & 84.5\% & 0.394 \\
+ARIMA              & 35.8\% & 525ms   & 28.7\% & 0.402 \\
+Gradient Boosting  & 27.2\% & 404ms   & 31.9\% & 0.344 \\
+\textbf{LSTM}      & \textbf{12.2\%} & \textbf{220ms} & \textbf{35.4\%} & \textbf{0.251} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Có thể thấy LSTM đạt được điểm cân bằng tốt nhất: cold start rate chỉ 12.2\% (gần với keep-alive 1.4\%), p95 latency 220ms (chỉ cao hơn keep-alive 49ms, tức khoảng 29\%), nhưng idle cost chỉ 35.4\% -- tiết kiệm được \textbf{58\% tài nguyên} so với keep-alive (84.5\%). CLS của LSTM (0.251) là thấp nhất trong năm chế độ.
+
+\subsubsection{Phân tích theo workload pattern}
+
+Bảng~\ref{tab:per_workload} cho thấy CLS của từng chế độ trên từng workload pattern.
+
+\begin{table}[h]
+\centering
+\caption{CLS theo workload pattern ($\alpha = 0.7$, thấp hơn = tốt hơn)}
+\label{tab:per_workload}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Workload} & \textbf{No-warm} & \textbf{Keep-alive} & \textbf{ARIMA} & \textbf{GBoost} & \textbf{LSTM} \\
+\midrule
+Bursty   & 0.730 & 0.390 & 0.406 & 0.345 & \textbf{0.256} \\
+Periodic & 0.715 & 0.390 & 0.402 & 0.349 & \textbf{0.272} \\
+Diurnal  & 0.698 & 0.400 & 0.400 & 0.339 & \textbf{0.250} \\
+Sparse   & 0.695 & 0.395 & 0.401 & 0.341 & \textbf{0.241} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+LSTM đạt CLS tốt nhất trên cả bốn workload pattern. Đặc biệt, trên Sparse và Diurnal -- hai pattern có tính chu kỳ và ổn định hơn -- LSTM cho CLS thấp nhất (0.241 và 0.250), cho thấy mô hình học được chu kỳ thời gian hiệu quả. Với Bursty workload (đột biến), LSTM vẫn tốt nhất nhưng khoảng cách với GBoost thu hẹp hơn, do tính chất khó dự đoán của burst pattern.
+
+\subsubsection{Ảnh hưởng của tham số $\alpha$}
+
+Tham số $\alpha$ cho phép điều chỉnh linh hoạt trade-off giữa latency và cost. Với $\alpha = 0.9$, Scheduler sẽ pre-warm nhiều container hơn, latency gần như tương đương keep-alive nhưng cost cao hơn. Ngược lại, với $\alpha = 0.3$, Scheduler pre-warm tối thiểu, cost thấp nhưng latency tăng. Trong thực tế, operator có thể chọn $\alpha$ dựa trên SLA của từng function: function quan trọng dùng $\alpha$ cao, function ít quan trọng dùng $\alpha$ thấp.
+
+\subsection{Hạn chế}
+
+Mặc dù đạt được kết quả khả quan, đồ án vẫn có một số hạn chế cần lưu ý:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{Môi trường cục bộ}: Kind chạy Docker-in-Docker nên cold start nhanh hơn đáng kể so với production cloud (image đã được cache). Kết quả cold start trên cloud thực tế sẽ cao hơn.
+    \item \textbf{Dữ liệu local}: Chỉ có 63 windows dữ liệu thật từ môi trường local. Cần thời gian thu thập dài hơn để fine-tune chính xác hơn.
+    \item \textbf{Đơn tenant}: Chưa xét đến kịch bản nhiều function cạnh tranh tài nguyên trên cùng một node.
+    \item \textbf{XGBoost không dùng được}: Do lỗi tương thích libomp trên macOS, Gradient Boosting từ sklearn được dùng thay thế.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════
+\section{Kết luận và Hướng phát triển}
+\label{sec:conclusion}
+% ═══════════════════════════════════════════════════
+
+\subsection{Kết luận}
+
+Đồ án đã thiết kế và triển khai thành công hệ thống dự đoán và pre-warm container dựa trên LSTM cho nền tảng Serverless FaaS. Các kết quả chính đạt được:
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{LSTM dự đoán chính xác invocation pattern}: $R^2 = 0.767$, vượt trội so với ARIMA ($R^2 = -0.187$) và Gradient Boosting ($R^2 = 0.681$). Điều này khẳng định LSTM phù hợp cho bài toán dự đoán chuỗi thời gian phi tuyến tính như invocation pattern.
+    \item \textbf{Giảm cold start hiệu quả}: Cold start rate từ 77.6\% (no-pre-warm) xuống còn 12.2\% với LSTM, trong khi p95 latency chỉ 220ms -- cao hơn keep-alive không đáng kể.
+    \item \textbf{Tiết kiệm tài nguyên}: LSTM-aware pre-warming sử dụng 35.4\% tài nguyên, tiết kiệm 58\% so với keep-alive truyền thống.
+    \item \textbf{Cost-Latency Score}: Metric CLS với tham số $\alpha$ cho phép tùy chỉnh trade-off linh hoạt, phù hợp với nhiều kịch bản vận hành khác nhau.
+    \item \textbf{Hệ thống hoàn chỉnh}: Toàn bộ pipeline từ data collection, feature engineering, huấn luyện, đến inference và scale đều chạy tự động trên K8s + OpenFaaS, có khả năng tái tạo.
+\end{enumerate}
+
+\subsection{Hướng phát triển}
+
+\begin{enumerate}[label=(\arabic*)]
+    \item \textbf{Reinforcement Learning}: Thay thế rule-based decision bằng RL agent để tự học policy pre-warm tối ưu từ dữ liệu, tương tự hướng tiếp cận của Vahidinia et al.~\cite{vahidinia2023} nhưng với thiết kế đơn giản và hiệu quả hơn.
+    \item \textbf{Multi-tenant và Function DAG}: Mở rộng mô hình để xử lý kịch bản nhiều function có dependency (DAG workflow), sử dụng Graph Neural Network để capture mối quan hệ giữa các function.
+    \item \textbf{Online learning}: Triển khai cơ chế continual learning để mô hình tự cập nhật theo pattern mới mà không cần retrain định kỳ.
+    \item \textbf{Opportunistic Pre-Loading}: Áp dụng kỹ thuật pre-loading model weights vào container idle để giảm cold start cho heavy ML function.
+    \item \textbf{Triển khai production}: Đánh giá trên cụm K8s multi-node với workload thực tế để kiểm chứng tính khả thi ở quy mô lớn.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════
+% Tài liệu tham khảo
+% ═══════════════════════════════════════════════════
+\begin{thebibliography}{99}
+
+\bibitem{shahrad2020}
+M.~Shahrad, R.~Fonseca, I.~Goiri \textit{et al.},
+``Serverless in the Wild: Characterizing and Optimizing the Serverless Workload at a Large Cloud Provider,''
+in \emph{Proc. USENIX ATC}, 2020.
+
+\bibitem{mohan2019}
+A.~Mohan, H.~Sane, K.~Doshi \textit{et al.},
+``Agile Cold Starts for Scalable Serverless,''
+in \emph{Proc. USENIX HotCloud}, 2019.
+
+\bibitem{hochreiter1997}
+S.~Hochreiter and J.~Schmidhuber,
+``Long Short-Term Memory,''
+\emph{Neural Computation}, vol.~9, no.~8, pp.~1735--1780, 1997.
+
+\bibitem{kumari2024}
+A.~Kumari and B.~Sahoo,
+``ACPM: Adaptive Container Provisioning Model to Mitigate Serverless Cold-Start,''
+\emph{Cluster Computing}, vol.~27, pp.~1333--1360, 2024.
+
+\bibitem{vahidinia2023}
+P.~Vahidinia, B.~Farahani, and F.~S.~Aliee,
+``Mitigating Cold Start Problem in Serverless Computing: A Reinforcement Learning Approach,''
+\emph{IEEE Internet of Things Journal}, vol.~10, no.~5, pp.~3917--3927, 2023.
+
+\bibitem{chen2024}
+S.~Chen, G.~Li, C.~Dai, W.~Li, and Q.~Zhao,
+``Joint Optimization of Request Scheduling and Container Prewarming in Serverless Computing,''
+in \emph{Proc. ICA3PP}, Springer, 2024.
+
+\bibitem{kumari2022}
+A.~Kumari, B.~Sahoo, and S.~K.~Jena,
+``Mitigating Cold-Start Delay using Warm-Start Containers in Serverless Platform,''
+in \emph{Proc. IEEE INDICON}, 2022.
+
+\bibitem{mao2025}
+H.~Mao, B.~Xiang, X.~Yu \textit{et al.},
+``Cold Start Optimization Method for Smart Mine Cloud Services Based on Time Series Prediction,''
+\emph{J.~Nanchang Univ. (Natural Science)}, vol.~49, no.~6, pp.~574--582, 2025.
+
+\end{thebibliography}
+
+\end{document}
