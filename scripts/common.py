@@ -50,11 +50,40 @@ FUNCTIONS = ["fn-light", "fn-medium", "fn-heavy"]
 FUNCTION_DIST = {"fn-light": 0.6, "fn-medium": 0.3, "fn-heavy": 0.1}
 WINDOW_SIZE = 12
 MIN_WARM = 1
+# Chốt từ test thực nghiệm trên cluster thật (2026-06-27): scale fn-heavy
+# tăng dần 4 -> 5 -> 6 -> 8 replicas (1 deployment riêng lẻ), đợi ~30-40s mỗi
+# lần. N=4 và N=5 luôn Running ổn định (0 Pending). N=6 và N=8 đều bị giữ lại
+# ở 5 do control-plane (etcd) trên Kind/Docker Desktop xử lý reconcile trễ
+# (apply request took too long, resourceVersion conflict loop trong
+# kube-controller-manager) — không phải do thiếu CPU/RAM. 5 là ngưỡng ổn
+# định tối đa quan sát được CHO 1 DEPLOYMENT. MAX_WARM = 3 (~60% của 5, có
+# buffer an toàn) áp dụng PER-FUNCTION (sau khi chia theo FUNCTION_DIST),
+# không phải tổng toàn bộ -- nếu áp lên tổng trước khi chia, mọi hàm sẽ luôn
+# bị floor về đúng 1 replica (do FUNCTION_DIST có hàm chỉ chiếm 10-30%), làm
+# so sánh với keep-alive (mặc định 5 replica/hàm) lệch không công bằng.
+MAX_WARM = 3
 BUFFER_FACTOR = 1.2
+
+# Chặn cứng cuối cùng, độc lập với mọi logic phía trên (scheduler, experiment
+# runner, UI, test tay...) -- runaway-scaling (615 pod zombie) lần trước xảy
+# ra vì KHÔNG có bất kỳ chặn nào ở tầng nào cả. Đặt ngay tại kubectl_scale(),
+# nơi DUY NHẤT thực sự gọi K8s API, để dù logic phía trên có bug gì trong
+# tương lai cũng không thể tái diễn. Cho phép tới ngưỡng ổn định đã đo (5),
+# cao hơn MAX_WARM (3) một chút để keep-alive mặc định (5/hàm) vẫn chạy được
+# đúng như thiết kế, không bị chặn nhầm.
+HARD_SAFETY_CAP = 5
 
 # ─── K8s Operations ─────────────────────────────────────
 def kubectl_scale(fn_name: str, replicas: int, dry_run: bool = False):
-    """Scale function deployment trong openfaas-fn namespace."""
+    """Scale function deployment trong openfaas-fn namespace.
+    Luôn clamp vào [0, HARD_SAFETY_CAP] trước khi gọi K8s API, bất kể caller
+    truyền gì -- xem comment HARD_SAFETY_CAP phía trên."""
+    if replicas > HARD_SAFETY_CAP:
+        print(f"    [SAFETY] {fn_name}: yêu cầu {replicas} replicas vượt "
+              f"HARD_SAFETY_CAP={HARD_SAFETY_CAP}, đã giới hạn lại")
+        replicas = HARD_SAFETY_CAP
+    replicas = max(0, replicas)
+
     if dry_run:
         print(f"    [DRY-RUN] Would scale {fn_name} → {replicas} replicas")
         return
@@ -139,6 +168,28 @@ def get_invocation_history(lookback_minutes: int = 60) -> pd.Series:
     return series
 
 
+def get_invocation_history_fast(lookback_minutes: int = 12) -> pd.Series:
+    """Lấy time series invocation count (1-min resolution).
+    Demo mode: chỉ cần 12 phút data thay vì 60 phút."""
+    query = 'rate(gateway_function_invocation_total[1m]) * 60'
+    series = prom_query_range(query, lookback_minutes, step="60s")
+    idx = pd.date_range(end=datetime.utcnow().replace(microsecond=0),
+                        periods=lookback_minutes, freq="1min")
+    if series.empty:
+        return pd.Series(np.zeros(len(idx)), index=idx)
+    # Prometheus có thể thiếu vài điểm giữa cửa sổ (không rỗng hoàn toàn,
+    # nhưng cũng không đủ -- vd ngay sau khi tự compact dữ liệu định kỳ,
+    # xác nhận thật qua live test 2026-06-29: lỗ hổng ~8 phút sau 1 lần
+    # compact, khiến scheduler bỏ qua tick liên tục dù traffic thật vẫn có).
+    # Round timestamp về đúng phút rồi reindex + forward-fill để 1 lỗ hổng
+    # ngắn không làm mất cả tick -- đây là robustness cho vận hành sống
+    # (real-time), không phải suy diễn số liệu thực nghiệm cho báo cáo.
+    series.index = series.index.round("1min")
+    series = series.groupby(series.index).mean()
+    series = series.reindex(idx, method="ffill").fillna(0.0)
+    return series
+
+
 def get_current_invocation_rate() -> float:
     """Tổng invocation rate hiện tại (inv/5min)."""
     query = 'rate(gateway_function_invocation_total[5m]) * 300'
@@ -157,10 +208,46 @@ def get_p95_latency() -> float:
     return prom_query_instant(query)
 
 
+# Ngưỡng latency (giây) để coi 1 request là "có thể bị cold start" -- chọn
+# theo bucket histogram (gateway_functions_seconds_bucket) có sẵn, dựa trên đo
+# thật ngày 2026-06-27 trên cluster vừa rebuild: cold-call thử nghiệm (scale
+# fn-heavy 0->1, gọi ngay) chỉ mất ~10ms, NHANH HƠN nhiều so với số 517ms ghi
+# trong report/DEMO-RUNBOOK.md (§3) ở lần đo trước -- image đã cache sẵn ở
+# container runtime nên cold start trên Kind cục bộ rất nhanh, không ổn định
+# tuyệt đối qua các lần đo (xem Hạn chế trong report.tex). Set ngưỡng chặt
+# hơn ước tính ban đầu để còn nhạy với baseline nhanh này. KHÔNG dùng chung 1
+# ngưỡng cho cả 3 hàm vì baseline khác nhau theo độ phức tạp import/code.
+COLD_START_THRESHOLD_S = {
+    "fn-light": 0.01,    # > 10ms là bất thường cho hàm chỉ echo JSON
+    "fn-medium": 0.05,   # > 50ms là bất thường cho pandas trên list nhỏ
+    "fn-heavy": 0.1,     # > 100ms, ~10x warm-baseline đo thật (~10ms)
+}
+
+
 def get_cold_start_rate() -> float:
-    """Cold start rate hiện tại."""
-    query = ('rate(gateway_function_invocation_started[5m]) / '
-             'rate(gateway_function_invocation_total[5m])')
+    """Cold start rate hiện tại -- ước lượng bằng latency-threshold heuristic.
+
+    LƯU Ý QUAN TRỌNG: KHÔNG dùng
+    rate(gateway_function_invocation_started)/rate(gateway_function_invocation_total)
+    như bản trước -- đã verify trực tiếp trên gateway (kubectl exec ... /metrics):
+    "started" là tổng request đã BẮT ĐẦU xử lý (HELP: "total number of function
+    HTTP requests started"), gần như luôn bằng tổng request đã hoàn thành
+    (started ~= total ở mọi thời điểm trừ vài request đang in-flight) --
+    công thức đó đo "tỷ lệ request đã hoàn thành", không liên quan gì đến
+    cold/warm, luôn ra ~1.0 hoặc NaN. OpenFaaS không expose cờ cold-start trực
+    tiếp qua /metrics, nên đồ án dùng proxy: 1 request được tính là "có thể
+    cold start" nếu latency vượt ngưỡng COLD_START_THRESHOLD_S của hàm đó.
+    Đây là ước lượng (heuristic), không phải đo chính xác tuyệt đối -- ghi rõ
+    điều này trong report khi trình bày số liệu cold-start.
+    """
+    parts_total, parts_slow = [], []
+    for fn, threshold in COLD_START_THRESHOLD_S.items():
+        parts_total.append(f'rate(gateway_functions_seconds_count{{function_name="{fn}.{FUNCTION_NAMESPACE}"}}[5m])')
+        parts_slow.append(
+            f'(rate(gateway_functions_seconds_count{{function_name="{fn}.{FUNCTION_NAMESPACE}"}}[5m]) - '
+            f'rate(gateway_functions_seconds_bucket{{function_name="{fn}.{FUNCTION_NAMESPACE}",le="{threshold}"}}[5m]))'
+        )
+    query = f"clamp_min(sum({' + '.join(parts_slow)}), 0) / sum({' + '.join(parts_total)})"
     return prom_query_instant(query)
 
 

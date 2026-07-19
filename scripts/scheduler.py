@@ -29,11 +29,20 @@ sys.path.insert(0, str(Path(__file__).parent))
 from train_lstm import LSTMPredictor
 from common import (
     FUNCTIONS, FUNCTION_DIST, FUNCTION_NAMESPACE,
-    WINDOW_SIZE, MIN_WARM, BUFFER_FACTOR,
-    FILE_LSTM_BEST, FILE_SCALER,
+    WINDOW_SIZE, MIN_WARM, MAX_WARM, BUFFER_FACTOR,
+    FILE_LSTM_FINETUNED, FILE_SCALER,
     kubectl_scale, kubectl_scale_all, kubectl_get_replicas,
-    get_invocation_history,
+    get_invocation_history, get_invocation_history_fast,
+    get_current_invocation_rate,
 )
+
+# Optional: Prometheus exporter cho demo Grafana (Cách A). Bọc try/except để
+# thiếu prometheus_client thì scheduler vẫn chạy bình thường, chỉ không export.
+try:
+    import prediction_exporter as _exporter
+except Exception:
+    _exporter = None
+
 DEFAULT_ALPHA = 0.7
 
 logging.basicConfig(level=logging.INFO,
@@ -84,7 +93,7 @@ def engineer_features_online(series) -> np.ndarray:
 # LSTM Inference
 # ═══════════════════════════════════════════════════════
 def load_model() -> Tuple[LSTMPredictor, dict]:
-    checkpoint = torch.load(FILE_LSTM_BEST, map_location="cpu", weights_only=False)
+    checkpoint = torch.load(FILE_LSTM_FINETUNED, map_location="cpu", weights_only=False)
     model = LSTMPredictor(checkpoint["input_dim"])
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
@@ -93,7 +102,7 @@ def load_model() -> Tuple[LSTMPredictor, dict]:
     return model, scaler
 
 
-def predict(model, scaler, features: np.ndarray) -> float:
+def predict(model, scaler, features: np.ndarray, scale_factor: float = 0.001) -> float:
     X_min = np.array(scaler["X"]["min_"])
     X_max = np.array(scaler["X"]["max_"])
     X_norm = (features - X_min) / (X_max - X_min + 1e-8)
@@ -102,7 +111,8 @@ def predict(model, scaler, features: np.ndarray) -> float:
         pred_norm = model(X_tensor).item()
     y_min = scaler["y"]["min_"][0]
     y_max = scaler["y"]["max_"][0]
-    return max(0.0, pred_norm * (y_max - y_min) + y_min)
+    raw_pred = pred_norm * (y_max - y_min) + y_min
+    return max(0.0, raw_pred * scale_factor)
 
 
 # ═══════════════════════════════════════════════════════
@@ -110,7 +120,12 @@ def predict(model, scaler, features: np.ndarray) -> float:
 # ═══════════════════════════════════════════════════════
 def cost_aware_decision(predicted: float, current_warm: int,
                         alpha: float = DEFAULT_ALPHA) -> Tuple[int, float]:
-    target = max(MIN_WARM, int(predicted * BUFFER_FACTOR))
+    # Chặn trên: bug runaway-scaling trước đây không có chặn trên, khiến
+    # target tăng vô hạn theo predicted và làm sập control-plane (615 pod
+    # zombie). target ở đây là TỔNG (trước khi chia theo FUNCTION_DIST), nên
+    # chặn ở MAX_WARM * số hàm -- chặn an toàn THẬT SỰ theo từng hàm nằm ở
+    # run_scheduler() lúc gọi kubectl_scale() cho mỗi function (xem dưới).
+    target = min(MAX_WARM * len(FUNCTIONS), max(MIN_WARM, int(predicted * BUFFER_FACTOR)))
 
     if target > current_warm:
         action, to_change = "WARM_UP", target - current_warm
@@ -134,10 +149,20 @@ def cost_aware_decision(predicted: float, current_warm: int,
 # ═══════════════════════════════════════════════════════
 def run_scheduler(mode: str = "lstm", alpha: float = DEFAULT_ALPHA,
                   interval: int = 60, dry_run: bool = False,
-                  keep_alive_count: int = 5):
-    log.info(f"Starting Scheduler — mode={mode}, alpha={alpha}, interval={interval}s")
+                  keep_alive_count: int = 5, scale_factor: float = 1.0,
+                  fast: bool = False, export_metrics: bool = False,
+                  metrics_port: int = 9200):
+    log.info(f"Starting Scheduler — mode={mode}, alpha={alpha}, interval={interval}s"
+             + (" FAST" if fast else ""))
+    log.info(f"scale_factor={scale_factor}")
     if dry_run:
         log.info("DRY RUN MODE")
+
+    if export_metrics and _exporter is not None:
+        _exporter.start(metrics_port)
+        log.info(f"Prometheus exporter live on :{metrics_port}/metrics")
+    elif export_metrics:
+        log.warning("--export-metrics yêu cầu prometheus_client (pip install prometheus_client)")
 
     if mode == "lstm":
         model, scaler = load_model()
@@ -154,20 +179,37 @@ def run_scheduler(mode: str = "lstm", alpha: float = DEFAULT_ALPHA,
                 kubectl_scale_all(keep_alive_count, dry_run)
 
             elif mode == "lstm":
-                series = get_invocation_history(60)
+                if fast:
+                    series = get_invocation_history_fast(12)
+                else:
+                    series = get_invocation_history(60)
                 if len(series) < WINDOW_SIZE:
                     log.warning("Not enough data, skipping")
                     time.sleep(interval)
                     continue
 
                 features = engineer_features_online(series)
-                predicted = predict(model, scaler, features)
+                predicted = predict(model, scaler, features, scale_factor)
+                # Blend với rate hiện tại để nhạy hơn với thay đổi traffic
+                current_rate = get_current_invocation_rate()
+                if current_rate > 0:
+                    predicted = predicted * 0.5 + current_rate * 0.5
                 warm_counts = kubectl_get_replicas()
                 total_warm = sum(warm_counts.values())
 
                 target_total, cls = cost_aware_decision(predicted, total_warm, alpha)
+
+                if export_metrics and _exporter is not None:
+                    _exporter.update(predicted=predicted, actual=current_rate,
+                                     target=target_total, current=total_warm, cls=cls)
+
                 for fn, ratio in FUNCTION_DIST.items():
-                    fn_target = max(MIN_WARM, int(target_total * ratio))
+                    # Chặn an toàn THẬT (per-function): tối đa MAX_WARM cho
+                    # MỖI deployment riêng, khớp đúng với ngưỡng đã test thực
+                    # nghiệm trên 1 deployment (xem comment MAX_WARM trong
+                    # common.py) -- không áp lên tổng vì sẽ làm mọi hàm bị
+                    # floor về 1, lệch không công bằng so với keep-alive.
+                    fn_target = min(MAX_WARM, max(MIN_WARM, int(target_total * ratio)))
                     kubectl_scale(fn, fn_target, dry_run)
 
             time.sleep(interval)
@@ -188,15 +230,25 @@ if __name__ == "__main__":
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--keep-alive", dest="keep_alive_count", type=int, default=5)
+    parser.add_argument("--scale-factor", type=float, default=0.001,
+                        help="Scale prediction (Azure->local)")
+    parser.add_argument("--fast", action="store_true",
+                        help="Fast mode: 12-min lookback instead of 60-min")
     parser.add_argument("--run-once", action="store_true")
+    parser.add_argument("--export-metrics", action="store_true",
+                        help="Bật Prometheus exporter :9200/metrics cho demo Grafana (Cách A)")
+    parser.add_argument("--metrics-port", type=int, default=9200)
     args = parser.parse_args()
 
     if args.run_once:
         model, scaler = load_model()
-        series = get_invocation_history(60)
+        if args.fast:
+            series = get_invocation_history_fast(12)
+        else:
+            series = get_invocation_history(60)
         if len(series) >= WINDOW_SIZE:
             features = engineer_features_online(series)
-            predicted = predict(model, scaler, features)
+            predicted = predict(model, scaler, features, args.scale_factor)
             print(f"Predicted invocations (next 5min): {predicted:.1f}")
             warm_counts = kubectl_get_replicas()
             target, cls = cost_aware_decision(predicted, sum(warm_counts.values()), args.alpha)
@@ -206,4 +258,6 @@ if __name__ == "__main__":
                   f"Need at least {WINDOW_SIZE * 5} minutes of Prometheus data.")
     else:
         run_scheduler(args.mode, args.alpha, args.interval,
-                      args.dry_run or args.mode == "dry-run", args.keep_alive_count)
+                      args.dry_run or args.mode == "dry-run", args.keep_alive_count,
+                      args.scale_factor, args.fast,
+                      args.export_metrics, args.metrics_port)

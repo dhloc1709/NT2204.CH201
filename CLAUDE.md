@@ -21,7 +21,9 @@
    - `setup/step8-scheduler.md` — Scheduler service
    - `setup/step9-experiment.md` — Experiment & evaluation
    - `setup/step10-demo.md` — Demo & báo cáo
-5. **Luôn đọc `checklist.md` đầu tiên** để biết task nào đang Pending
+5. **Không trích dẫn số liệu/câu từ bài báo paywall nếu chưa đọc được full text** — nếu không qua được paywall, phải báo rõ là "chỉ đọc abstract", không claim là đã đọc.
+6. **TUYỆT ĐỐI KHÔNG dùng mock/generate/fake data cho báo cáo** — tất cả số liệu trong báo cáo/slides phải từ data thật: (1) Azure Functions Trace 2019 đã tải, (2) local data thu thập thật từ Kind+Locust, (3) kết quả train thật từ LSTM/ARIMA/GBoost. Chỉ tham khảo số từ paper khi đã đọc full text.
+6. **Luôn đọc `checklist.md` đầu tiên** để biết task nào đang Pending
 
 ## File quan trọng
 

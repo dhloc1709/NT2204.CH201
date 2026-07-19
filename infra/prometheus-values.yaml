@@ -26,12 +26,27 @@ alertmanager:
 
 # Prometheus — cấu hình nhẹ
 prometheus:
+  # Expose Prometheus ra host qua NodePort 32090 (kind-config map 32090->9090).
+  # Scheduler trên host query http://localhost:9090.
+  service:
+    type: NodePort
+    nodePort: 32090
   prometheusSpec:
     retention: 2h
     storageSpec: {}
     resources:
-      requests: { cpu: 200m, memory: 512Mi }
+    requests: { cpu: 200m, memory: 512Mi }
       limits: { cpu: 500m, memory: 1Gi }
+    # Scrape prediction-exporter chạy trên HOST (scheduler.py --export-metrics).
+    # Kind (Docker Desktop macOS) KHÔNG inject host.docker.internal vào node/pod,
+    # và pod không route được tới LAN IP của host. IP tới host từ trong cluster là
+    # Docker Desktop host-gateway 192.168.65.254 (đã kiểm chứng pod reach được :9200).
+    # Trên máy khác, tìm lại bằng: thử wget từ pod tới 192.168.65.254 / gateway.docker.internal.
+    additionalScrapeConfigs:
+      - job_name: lstm-scheduler
+        scrape_interval: 5s
+        static_configs:
+          - targets: ['192.168.65.254:9200']
 
 # Grafana — cấu hình nhẹ
 grafana:
@@ -40,8 +55,8 @@ grafana:
   persistence:
     enabled: false
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
-    limits: { cpu: 200m, memory: 256Mi }
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 200m, memory: 512Mi }
   service:
     type: NodePort
     nodePort: 32091

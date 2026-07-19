@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Kiến trúc hệ thống thực nghiệm</title>
+<style>
+  body { margin: 0; padding: 40px; background: #ffffff; font-family: -apple-system, "Segoe UI", Arial, sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  svg { width: 100%; height: auto; display: block; }
+  .caption { margin-top: 14px; font-size: 12px; color: #888; line-height: 1.7; max-width: 1020px; }
+  .caption b { color: #555; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<svg viewBox="0 0 1120 610" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, 'Segoe UI', Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1.5 L8 5 L1 8.5" fill="none" stroke="#555" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1.5 L8 5 L1 8.5" fill="none" stroke="#1a56db" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1.5 L8 5 L1 8.5" fill="none" stroke="#2d7a2d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="arrOrange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1 1.5 L8 5 L1 8.5" fill="none" stroke="#d97706" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="610" fill="#ffffff"/>
+
+  <!-- ── Row 1: infra boxes ── -->
+  <rect x="40"  y="34" width="240" height="82" rx="3" fill="#f0f5ff" stroke="#1a56db" stroke-width="1.5"/>
+  <text x="160" y="66"  text-anchor="middle" font-size="14" font-weight="600" fill="#1a3a6e">Locust</text>
+  <text x="160" y="85"  text-anchor="middle" font-size="11" fill="#444">Load Generator</text>
+  <text x="160" y="103" text-anchor="middle" font-size="10" fill="#777">Bursty · Periodic · Diurnal · Sparse</text>
+
+  <rect x="440" y="34" width="280" height="82" rx="3" fill="#f0f5ff" stroke="#1a56db" stroke-width="1.5"/>
+  <text x="580" y="64"  text-anchor="middle" font-size="14" font-weight="600" fill="#1a3a6e">OpenFaaS Gateway</text>
+  <text x="580" y="83"  text-anchor="middle" font-size="11" fill="#444">nhận &amp; định tuyến request · :8080</text>
+  <text x="580" y="101" text-anchor="middle" font-size="10" fill="#777">expose metrics :8082</text>
+
+  <rect x="860" y="34" width="240" height="82" rx="3" fill="#f0f5ff" stroke="#1a56db" stroke-width="1.5"/>
+  <text x="980" y="64"  text-anchor="middle" font-size="14" font-weight="600" fill="#1a3a6e">Prometheus + Grafana</text>
+  <text x="980" y="83"  text-anchor="middle" font-size="11" fill="#444">thu thập metrics + dashboard</text>
+  <text x="980" y="101" text-anchor="middle" font-size="10" fill="#777">real-time (ns mon)</text>
+
+  <!-- row 1 arrows -->
+  <line x1="280" y1="75" x2="438" y2="75" stroke="#1a56db" stroke-width="1.5" marker-end="url(#arrBlue)"/>
+  <text x="359" y="68" text-anchor="middle" font-size="10" fill="#1a56db">request</text>
+  <line x1="720" y1="75" x2="858" y2="75" stroke="#1a56db" stroke-width="1.5" marker-end="url(#arrBlue)"/>
+  <text x="789" y="68" text-anchor="middle" font-size="10" fill="#1a56db">scrape :8082 · 15s</text>
+
+  <!-- READ connector: Prometheus → Scheduler (query lịch sử) -->
+  <path d="M905,116 L905,182 L152,182 L152,265" fill="none" stroke="#555" stroke-width="1.3" stroke-dasharray="5 3" marker-end="url(#arr)"/>
+  <text x="528" y="176" text-anchor="middle" font-size="10" fill="#666">đọc 60' lịch sử invocation · query 60s</text>
+
+  <!-- WRITE connector: Scheduler → Prometheus (:9200 exporter) -->
+  <path d="M1010,266 L1010,116" fill="none" stroke="#d97706" stroke-width="1.6" marker-end="url(#arrOrange)"/>
+  <text x="1020" y="156" font-size="10" font-weight="600" fill="#d97706">:9200 /metrics</text>
+  <text x="1020" y="170" font-size="9"  fill="#b45309">scrape 5s</text>
+
+  <!-- ── Scheduler Service container ── -->
+  <rect x="32" y="210" width="1056" height="200" rx="3" fill="#fafafa" stroke="#bbb" stroke-width="1.3" stroke-dasharray="6 3"/>
+  <text x="52" y="236" font-size="12" font-weight="600" fill="#333">Scheduler Service</text>
+  <text x="52" y="252" font-size="10" fill="#999">tiến trình trên host — vòng lặp 60s: query → feature → predict → decide</text>
+
+  <!-- 4 internal boxes -->
+  <rect x="52"  y="266" width="200" height="104" rx="3" fill="#fff" stroke="#666" stroke-width="1"/>
+  <text x="152" y="300" text-anchor="middle" font-size="12" font-weight="600" fill="#222">Prometheus Query</text>
+  <text x="152" y="322" text-anchor="middle" font-size="10" fill="#555">đọc 60 phút lịch sử</text>
+  <text x="152" y="340" text-anchor="middle" font-size="10" fill="#555">invocation count</text>
+
+  <rect x="292" y="266" width="200" height="104" rx="3" fill="#fff" stroke="#666" stroke-width="1"/>
+  <text x="392" y="300" text-anchor="middle" font-size="12" font-weight="600" fill="#222">Feature Engineering</text>
+  <text x="392" y="322" text-anchor="middle" font-size="10" fill="#555">26 đặc trưng / timestep</text>
+  <text x="392" y="340" text-anchor="middle" font-size="10" fill="#555">cửa sổ trượt W = 12</text>
+
+  <rect x="532" y="266" width="200" height="104" rx="3" fill="#fff" stroke="#666" stroke-width="1"/>
+  <text x="632" y="300" text-anchor="middle" font-size="12" font-weight="600" fill="#222">LSTM Model</text>
+  <text x="632" y="322" text-anchor="middle" font-size="10" fill="#555">PyTorch · 2 lớp LSTM</text>
+  <text x="632" y="340" text-anchor="middle" font-size="10" fill="#555">dự đoán invocations 5p tới</text>
+
+  <rect x="772" y="266" width="296" height="104" rx="3" fill="#fff" stroke="#666" stroke-width="1"/>
+  <text x="920" y="300" text-anchor="middle" font-size="12" font-weight="600" fill="#222">Cost-Aware Decision</text>
+  <text x="920" y="322" text-anchor="middle" font-size="10" fill="#555">clamp(ŷ × 1.2, 1, Wmax × n)</text>
+  <text x="920" y="340" text-anchor="middle" font-size="10" fill="#555">WARM_UP / COOL_DOWN / KEEP</text>
+
+  <!-- arrows inside scheduler -->
+  <line x1="252" y1="318" x2="290" y2="318" stroke="#555" stroke-width="1.3" marker-end="url(#arr)"/>
+  <line x1="492" y1="318" x2="530" y2="318" stroke="#555" stroke-width="1.3" marker-end="url(#arr)"/>
+  <line x1="732" y1="318" x2="770" y2="318" stroke="#555" stroke-width="1.3" marker-end="url(#arr)"/>
+
+  <!-- arrow down to k8s -->
+  <line x1="560" y1="410" x2="560" y2="478" stroke="#2d7a2d" stroke-width="1.6" marker-end="url(#arrGreen)"/>
+  <text x="570" y="450" font-size="10" fill="#555">kubectl scale deploy</text>
+
+  <!-- ── K8s pods ── -->
+  <rect x="320" y="480" width="480" height="100" rx="3" fill="#f3faf3" stroke="#2d7a2d" stroke-width="1.5"/>
+  <text x="560" y="512" text-anchor="middle" font-size="13" font-weight="600" fill="#1a4f1a">openfaas-fn  (Kubernetes namespace)</text>
+  <text x="560" y="534" text-anchor="middle" font-size="11" fill="#3a6e3a">fn-light  ·  fn-medium  ·  fn-heavy</text>
+  <text x="560" y="554" text-anchor="middle" font-size="10" fill="#777">số replica điều chỉnh bởi Scheduler</text>
+</svg>
+<div class="caption">
+  <b>Data plane</b> (không đi qua Scheduler): Locust → OpenFaaS Gateway (:8080) → định tuyến trực tiếp tới pod <code>fn-light/medium/heavy</code>.
+  <b>Control plane</b>: Scheduler (tiến trình trên host) đọc 60 phút lịch sử invocation từ Prometheus (query mỗi 60s) → LSTM dự đoán → cost-aware quyết định → <code>kubectl scale</code>.
+  <b>Đường cam</b>: Scheduler xuất <code>predicted / actual / target / current / CLS</code> qua <code>:9200/metrics</code>, Prometheus scrape 5s để vẽ dashboard dự đoán real-time; metrics gateway (:8082) được scrape 15s.
+</div>
+</div>
+</body>
+</html>

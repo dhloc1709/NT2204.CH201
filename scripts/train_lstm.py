@@ -98,6 +98,12 @@ if __name__ == "__main__":
     print("LSTM Training — Invocation Prediction")
     print("=" * 50)
 
+    # Seed cố định để kết quả reproducible — không set seed trước đây khiến
+    # Test R² dao động 0.67-0.76 giữa các lần chạy trên dataset nhỏ này.
+    SEED = 42
+    torch.manual_seed(SEED)
+    np.random.seed(SEED)
+
     # Load data
     X_train, y_train, feature_names = load_data("train.pt")
     X_val, y_val, _ = load_data("val.pt")

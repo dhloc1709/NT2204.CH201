@@ -1,0 +1,74 @@
+{
+  "summary": {
+    "strategy": "lstm",
+    "workload": "bursty",
+    "duration": 5,
+    "avg_p95_ms": 4.75,
+    "max_p95_ms": 4.75,
+    "avg_cold_start_rate": 0.0,
+    "avg_replicas": 6.0,
+    "samples": 10
+  },
+  "snapshots": [
+    {
+      "timestamp": "2026-06-27T09:48:08.531473",
+      "p95_latency": NaN,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:48:38.662919",
+      "p95_latency": 4.75,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:49:08.816386",
+      "p95_latency": NaN,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:49:38.998855",
+      "p95_latency": NaN,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:50:09.180709",
+      "p95_latency": NaN,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:50:39.358783",
+      "p95_latency": 4.75,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:51:09.542429",
+      "p95_latency": 4.75,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:51:39.718540",
+      "p95_latency": 4.749999999999999,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:52:09.914008",
+      "p95_latency": NaN,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    },
+    {
+      "timestamp": "2026-06-27T09:52:40.096174",
+      "p95_latency": NaN,
+      "cold_start_rate": 0.0,
+      "total_replicas": 6
+    }
+  ]
+}

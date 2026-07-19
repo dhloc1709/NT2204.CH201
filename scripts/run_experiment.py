@@ -7,6 +7,7 @@ Usage:
   python run_experiment.py --all
 """
 import subprocess
+import sys
 import time
 import json
 import argparse
@@ -50,12 +51,20 @@ def start_scheduler_mode(strategy: str, keep_alive: int = 5) -> subprocess.Popen
     elif strategy == "keep-alive":
         kubectl_scale_all(keep_alive)
         return None
-    elif strategy in ("lstm",):
+    elif strategy == "lstm":
         return subprocess.Popen(
             [sys.executable, "scheduler.py", "--mode", "lstm",
              "--interval", "30"],
             cwd=Path(__file__).parent,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif strategy in ("arima", "gboost"):
+        return subprocess.Popen(
+            [sys.executable, "scheduler_baseline.py", "--mode", strategy,
+             "--interval", "30"],
+            cwd=Path(__file__).parent,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        raise ValueError(f"Unknown strategy: {strategy}")
 
 
 def collect_snapshots(duration_minutes: int, interval: int = 30) -> List[Dict]:
@@ -122,10 +131,19 @@ if __name__ == "__main__":
     parser.add_argument("--workload", choices=WORKLOADS)
     parser.add_argument("--duration", type=int, default=5)
     parser.add_argument("--all", action="store_true")
+    parser.add_argument("--lstm-only", action="store_true",
+                        help="Chạy LSTM strategy với 4 workloads")
     args = parser.parse_args()
 
     if args.all:
         run_all(args.duration)
+    elif args.lstm_only:
+        results = []
+        for wl in WORKLOADS:
+            print(f"\n[{WORKLOADS.index(wl)+1}/4]")
+            results.append(run_single("lstm", wl, args.duration))
+        pd.DataFrame(results).to_csv(RESULTS_DIR / "workload_results_lstm.csv", index=False)
+        log.info(f"LSTM-only done → {RESULTS_DIR}/workload_results_lstm.csv")
     elif args.strategy and args.workload:
         run_single(args.strategy, args.workload, args.duration)
     else:

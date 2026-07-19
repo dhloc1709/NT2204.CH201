@@ -3,7 +3,7 @@ Sparse workload: traffic thưa thớt, ngẫu nhiên
 Trung bình ~5 req/phút, Poisson pattern
 Mô phỏng: internal tool, admin panel, low-traffic service
 """
-from locust import HttpUser, task, between
+from locust import HttpUser, task, between, LoadTestShape
 import random
 
 class ServerlessUser(HttpUser):
@@ -30,6 +30,14 @@ class ServerlessUser(HttpUser):
             headers={"Content-Type": "application/json"})
 
 
-# Sparse workload dùng config mặc định của Locust
-# Chạy với: locust -f locustfile_sparse.py --users 5 --spawn-rate 1
-# (5 users, mỗi user chờ 8-16s → ~5 req/phút)
+class SparseShape(LoadTestShape):
+    """Cố định 5 users suốt thực nghiệm, không cyclical (khác bursty/periodic/
+    diurnal). Định nghĩa Shape rõ ràng (thay vì chỉ dựa vào --users CLI) để
+    immune với run_experiment.py, vốn luôn gọi locust với --users 20 cho mọi
+    workload -- nếu không có Shape, sparse sẽ chạy với 20 user, không còn
+    thưa thớt như thiết kế (~5 req/phút) nữa."""
+    users = 5
+    spawn_rate = 1
+
+    def tick(self):
+        return (self.users, self.spawn_rate)

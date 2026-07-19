@@ -1,6 +1,7 @@
 """
 Train baseline models và so sánh với LSTM.
-Baselines: ARIMA (fast fit-once), XGBoost, Naive (moving average)
+Baselines: ARIMA (fast fit-once), GBoost (sklearn GradientBoostingRegressor — thay
+cho XGBoost do lỗi libomp trên macOS, xem report Hạn chế), Naive (moving average).
 """
 import pandas as pd
 import numpy as np
@@ -12,7 +13,7 @@ DEVICE = torch.device("cpu")
 
 
 def load_raw_data():
-    df = pd.read_parquet(BASE_DIR / "data/processed/azure_invocations_5min.parquet")
+    df = pd.read_parquet(FILE_AZURE_5MIN)
     return df["invocations_5min"].values
 
 
@@ -148,5 +149,5 @@ if __name__ == "__main__":
     df = pd.DataFrame(results)
     print(df.to_string(index=False))
 
-    df.to_csv(RESULTS_DIR / "model_comparison.csv", index=False)
-    print(f"\nSaved to {RESULTS_DIR}/model_comparison.csv")
+    df.to_csv(FILE_MODEL_COMPARISON, index=False)
+    print(f"\nSaved to {FILE_MODEL_COMPARISON}")

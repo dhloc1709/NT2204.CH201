@@ -1,0 +1,5 @@
+strategy,workload,duration,avg_p95_ms,max_p95_ms,avg_cold_start_rate,avg_replicas,samples
+lstm,bursty,30,0.0,0.0,0.0,0.0,60
+lstm,periodic,30,0.0,0.0,0.0,0.0,60
+lstm,diurnal,30,0.0,0.0,0.0,1.1166666666666667,60
+lstm,sparse,30,0.0,0.0,0.0,3.6333333333333333,60
