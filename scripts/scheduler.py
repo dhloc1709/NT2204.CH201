@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from train_lstm import LSTMPredictor
 from common import (
     FUNCTIONS, FUNCTION_DIST, FUNCTION_NAMESPACE,
-    WINDOW_SIZE, MIN_WARM, MAX_WARM, BUFFER_FACTOR,
+    WINDOW_SIZE, MIN_WARM, MAX_WARM, BUFFER_FACTOR, CAPACITY_PER_POD,
     FILE_LSTM_FINETUNED, FILE_SCALER,
     kubectl_scale, kubectl_scale_all, kubectl_get_replicas,
     get_invocation_history, get_invocation_history_fast,
@@ -125,7 +125,12 @@ def cost_aware_decision(predicted: float, current_warm: int,
     # zombie). target ở đây là TỔNG (trước khi chia theo FUNCTION_DIST), nên
     # chặn ở MAX_WARM * số hàm -- chặn an toàn THẬT SỰ theo từng hàm nằm ở
     # run_scheduler() lúc gọi kubectl_scale() cho mỗi function (xem dưới).
-    target = min(MAX_WARM * len(FUNCTIONS), max(MIN_WARM, int(predicted * BUFFER_FACTOR)))
+    # Chia CAPACITY_PER_POD trước khi nhân buffer: predicted là SỐ INVOCATION
+    # dự đoán, không phải số pod -- thiếu bước quy đổi này target luôn kẹp ở
+    # trần bất kể traffic cao/thấp (kể cả lúc idle), xem CAPACITY_PER_POD ở
+    # common.py.
+    target = min(MAX_WARM * len(FUNCTIONS),
+                 max(MIN_WARM, int(predicted / CAPACITY_PER_POD * BUFFER_FACTOR)))
 
     if target > current_warm:
         action, to_change = "WARM_UP", target - current_warm

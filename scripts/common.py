@@ -64,6 +64,15 @@ MIN_WARM = 1
 MAX_WARM = 3
 BUFFER_FACTOR = 1.2
 
+# Hệ số quy đổi "invocation dự đoán" (inv/5min) -> "số pod cần" -- trước đây
+# KHÔNG có, nên predicted bị dùng thẳng làm số pod, khiến target luôn kẹp ở
+# trần MAX_WARM*3 bất kể traffic cao hay thấp (kể cả lúc idle). Giá trị chọn
+# bảo thủ hơn mức đã kiểm chứng thực nghiệm (2026-07-25): ép 3 pod (1/1/1)
+# chịu traffic Locust thật tới ~29,700 inv/5min trong ~3 phút, 0% lỗi,
+# latency không đổi -- 5000 để có biên an toàn (chưa stress-test tới ngưỡng
+# vỡ thật của 1 pod).
+CAPACITY_PER_POD = 5000
+
 # Chặn cứng cuối cùng, độc lập với mọi logic phía trên (scheduler, experiment
 # runner, UI, test tay...) -- runaway-scaling (615 pod zombie) lần trước xảy
 # ra vì KHÔNG có bất kỳ chặn nào ở tầng nào cả. Đặt ngay tại kubectl_scale(),
@@ -191,8 +200,15 @@ def get_invocation_history_fast(lookback_minutes: int = 12) -> pd.Series:
 
 
 def get_current_invocation_rate() -> float:
-    """Tổng invocation rate hiện tại (inv/5min)."""
-    query = 'rate(gateway_function_invocation_total[5m]) * 300'
+    """Tổng invocation rate hiện tại, quy đổi ra inv/5min (không phải cửa
+    sổ đo). Cửa sổ ĐO là 1m, không phải 5m: chu kỳ locustfile_diurnal.py có
+    pha "trung" chỉ dài 60s và pha "thấp" 165s -- cửa sổ 5m cũ dài hơn cả 2
+    pha đó cộng lại nên luôn bị pha cao trước đó lẫn vào, khiến current_rate
+    không bao giờ phản ánh đúng traffic thấp thật (xác nhận thực nghiệm
+    2026-07-25: predicted vẫn ~35-45k dù req/s Locust đã tụt xuống ~30).
+    Scrape interval Prometheus là 5s (xem infra/prometheus-values.yaml) nên
+    cửa sổ 1m vẫn có 12 điểm, đủ ổn định, không nhiễu."""
+    query = 'rate(gateway_function_invocation_total[1m]) * 300'
     r = requests.get(f"{PROMETHEUS_URL}/api/v1/query",
                     params={"query": query}, timeout=10)
     data = r.json()

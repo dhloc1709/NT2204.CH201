@@ -1,6 +1,6 @@
 strategy,avg_cold_start,avg_p95,avg_replicas,avg_cls,n_workloads,total_valid_samples
 gboost,0.0,5.067,3.375,0.119,4,22
-lstm,0.0,5.201,6.0,0.173,4,31
+lstm,0.0,8.776,3.65,0.162,4,41
 arima,0.0,14.814,3.375,0.218,4,25
 no-pre-warm,0.0,16.828,3.0,0.23,4,27
 keep-alive,0.0,27.386,15.0,0.577,4,33

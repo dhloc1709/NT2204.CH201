@@ -154,24 +154,29 @@ kubectl -n openfaas-fn scale deploy --all --replicas=1
 | Muốn xem | Thao tác | Kết quả |
 |---|---|---|
 | **Scale UP** (khả kiến) | `kubectl -n openfaas-fn scale deploy --all --replicas=1` → GIỮ scheduler chạy | tick sau (~30s) pod 3 → 6; log `WARM_UP` |
-| **Steady** | Mở cả 2 terminal | pod ghim **6** suốt (kể cả pha tải thấp) |
+| **Steady** | Mở cả 2 terminal | pod tự dao động theo traffic thật (xem "Ngưỡng scale" dưới đây) |
 | **Dừng hẳn** | `Ctrl-C` Terminal 2 (locust) trước → rồi `Ctrl-C` Terminal 1 (đợi `Scheduler stopped by user`) | mọi thứ dừng sạch |
 
-> ⚠️ **Đừng `Ctrl-C` Terminal 1 (scheduler)** trừ khi muốn dừng hẳn — giết nó = đóng băng pod ở 6 +
-> Grafana **"failed to fetch"** (`:9200` chết theo).
+> ⚠️ **Đừng `Ctrl-C` Terminal 1 (scheduler)** trừ khi muốn dừng hẳn — giết nó = đóng băng pod ở mức
+> hiện tại + Grafana **"failed to fetch"** (`:9200` chết theo).
 
-> 🔴 **QUAN TRỌNG — replicas KHÔNG tự giảm về 3 trong mode `lstm`, kể cả khi TẮT locust.**
-> Khi traffic = 0, scheduler bỏ qua blend và dùng **thẳng output LSTM ≈ 187 inv/5min** (sàn của model
-> huấn luyện trên thang Azure). `target = clamp(187×1.2, 1, 9) = 9` → **luôn 6**. Đây đúng là hạn chế
-> **domain-shift / bão hòa Wmax** đã ghi trong report — KHÔNG phải lỗi. (Kiểm chứng live 2026-07-14:
-> locust off, `actual=0` nhưng `predicted=187`, `target=9`, `current=6`.)
+> 🟢 **CẬP NHẬT 2026-07-25 — replicas GIỜ TỰ GIẢM VỀ 3 khi traffic thấp (đã fix + kiểm chứng live).**
+> Bản cũ có 2 bug khiến replicas ghim cứng ở 6 mọi lúc: (1) `predicted` (đơn vị invocation) bị dùng
+> THẲNG làm số pod, không quy đổi qua năng lực/pod; (2) cửa sổ đo traffic 5 phút dài hơn cả pha "thấp"
+> của chu kỳ diurnal (165s) nên luôn bị pha cao trước đó lẫn vào. Đã sửa: thêm hằng số
+> `CAPACITY_PER_POD=5000` (common.py) để quy đổi đúng, và rút cửa sổ đo về **1 phút**
+> (`get_current_invocation_rate()`). Kiểm chứng live 2026-07-25 (traffic diurnal thật, ~9-72k
+> inv/5min): pod dao động đúng theo tải — đáy chu kỳ về **3** (1/1/1), đỉnh chu kỳ vẫn **6** (không đổi
+> so với trước, không thụt lùi), phục hồi 3→6 chỉ mất ~30s (1 tick). Có ghi nhận ~0.01% request lỗi
+> đúng lúc pod mới khởi động trong pha scale-UP (cold-start tự nhiên của chính pod mới) — không phải
+> lỗi hệ thống, và là bằng chứng thực nghiệm cho giá trị của pre-warming.
 
-### Ngưỡng scale (lý thuyết) — và vì sao thực tế không chạm tới
-`target_total = clamp(predicted × 1.2, 1, 9)`, chia 60/30/10% + chặn 3/hàm → replicas chỉ **< 6** khi
-`predicted < 5.83 inv/5min`, và về **3** khi `predicted < 3.33`. **Nhưng sàn LSTM ≈187 >> 5.83**, nên
-mode lstm **không bao giờ vào vùng đó** → replicas cố định 6. Muốn trình diễn scaling động → dùng
-**scale-UP từ mốc 1/1/1** (hàng trên). Muốn kể chuyện tiết kiệm chi phí → dùng **bảng so sánh chiến lược
-trong report** (no-pre-warm / keep-alive / lstm), KHÔNG trình diễn bằng replicas động live.
+### Ngưỡng scale (thực tế, đã kiểm chứng live)
+`target_total = clamp(int(predicted/CAPACITY_PER_POD × 1.2), 1, 9)`, chia 60/30/10% + chặn 3/hàm.
+Với traffic diurnal thật (~9k-72k inv/5min): đáy chu kỳ (~9-10k) → target≈2 → pod về **3** (1/1/1);
+giữa chu kỳ (~30-45k) → target 5-7 → pod 5; đỉnh chu kỳ (~70k+) → target=9 → pod **6** (khớp hành vi
+cũ). Giờ có thể trình diễn scaling **động cả 2 chiều** (lên VÀ xuống) trực tiếp trên Grafana chỉ bằng
+cách để chu kỳ diurnal tự chạy — không cần thủ thuật reset `--replicas=1` tay như trước nữa.
 
 ---
 
@@ -287,6 +292,6 @@ PY
 | Prometheus pod | `prometheus-monitoring-kube-prometheus-prometheus-0` (ns `mon`) |
 | Grafana pod | `monitoring-grafana-*` (ns `mon`), 3 container → khoẻ là `3/3` |
 | Hàm | `fn-light` / `fn-medium` / `fn-heavy` (ns `openfaas-fn`); phân bố 60/30/10% |
-| Logic scale | `target_total = clamp(pred×1.2, 1, 9)`; mỗi hàm = `clamp(int(target×ratio), 1, 3)`. Mode lstm: predicted có sàn ≈187 → **luôn 6 (3/2/1)**; chỉ về 3 khi tắt scheduler + `scale --replicas=1` tay |
+| Logic scale | `target_total = clamp(int(pred/CAPACITY_PER_POD×1.2), 1, 9)`, `CAPACITY_PER_POD=5000`; mỗi hàm = `clamp(int(target×ratio), 1, 3)`. Traffic thấp (~9-10k inv/5min) → pod **3**; traffic đỉnh (~70k+) → pod **6** (khớp hành vi cũ). Cửa sổ đo traffic: **1 phút** (trước là 5 phút) |
 | Exporter | `:9200` (chạy TRONG scheduler → chết theo scheduler) |
 | locust | `~/Library/Python/3.9/bin/locust` (system tool, KHÔNG ở venv) |

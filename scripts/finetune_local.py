@@ -78,7 +78,8 @@ opt=optim.Adam(m.parameters(),lr=1e-4); crit=torch.nn.MSELoss(); m.train()
 for _ in range(80):
     opt.zero_grad(); crit(m(torch.tensor(Xs_[:ntr])),torch.tensor(ys_[:ntr])).backward(); opt.step()
 torch.save({"model_state_dict":m.state_dict(),"input_dim":ck["input_dim"],"feature_names":fcols,
+    "r2_before_mean_8seed":float(arr[:,0].mean()),"r2_before_std_8seed":float(arr[:,0].std()),
     "r2_test_mean_8seed":float(arr[:,1].mean()),"r2_test_std_8seed":float(arr[:,1].std()),
-    "note":"fine-tuned on 168 clean local samples; report mean R2 over 8 seeds"},
+    "note":"fine-tuned on 168 clean local samples; report mean R2 over 8 seeds; r2_before_* = Azure model applied to local test, no fine-tune"},
     ROOT/"models/lstm_local_finetuned.pt")
 print("saved representative model -> models/lstm_local_finetuned.pt")
